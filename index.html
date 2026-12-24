@@ -243,15 +243,15 @@ function detectRound(img,{size=100}={}){
   // sizes vary a little with perspective: look again just around the shared radius
   const all=[];for(const q of[.9,.95,1,1.05,1.1])all.push(...centres(best.r*q,best.s,.6));all.sort((a,b)=>b.u-a.u);
   let P=[];for(const p of all)if(!P.some(o=>Math.hypot(o.x-p.x,o.y-p.y)<best.r*1.5))P.push(p);
-  for(const p of P){const v=[0,0,0];let c=0,sq=0;const R=p.r*.7;for(let y=Math.max(0,p.y-R|0);y<Math.min(h,p.y+R);y++)for(let x=Math.max(0,p.x-R|0);x<Math.min(w,p.x+R);x++)if((x-p.x)**2+(y-p.y)**2<R*R){const i=y*w+x;for(let q=0;q<3;q++)v[q]+=lab[q][i];sq+=lab[0][i]**2;c++}p.v=v.map(t=>t/c);p.sd=Math.sqrt(Math.max(0,sq/c-p.v[0]**2))}
-  const top=P.filter(p=>p.u>.72),mid=[0,1,2].map(q=>median(top.map(p=>p.v[q]))),sd=median(top.map(p=>p.sd));
-  P=P.filter(p=>Math.hypot(p.v[1]-mid[1],p.v[2]-mid[2])<9&&Math.abs(p.v[0]-mid[0])<24&&p.sd<sd*2.5+3);
+  for(const p of P){const v=[0,0,0];let c=0,sq=0,e=0;const R=p.r*.7;for(let y=Math.max(0,p.y-R|0);y<Math.min(h,p.y+R);y++)for(let x=Math.max(0,p.x-R|0);x<Math.min(w,p.x+R);x++)if((x-p.x)**2+(y-p.y)**2<R*R){const i=y*w+x;for(let q=0;q<3;q++)v[q]+=lab[q][i];sq+=lab[0][i]**2;if(Math.hypot(gx[i],gy[i])>1.5)e++;c++}p.v=v.map(t=>t/c);p.busy=e/c;p.sd=Math.sqrt(Math.max(0,sq/c-p.v[0]**2))}
+  const top=P.filter(p=>p.u>.72),mid=[0,1,2].map(q=>median(top.map(p=>p.v[q]))),sd=median(top.map(p=>p.sd)),busy=median(top.map(p=>p.busy));
+  P=P.filter(p=>Math.hypot(p.v[1]-mid[1],p.v[2]-mid[2])<9&&Math.abs(p.v[0]-mid[0])<24&&p.sd<sd*2.5+3&&p.busy<busy*2+.08); // same shade, and as smooth as the others: printed text is busy inside
   // heaps and oval pills give broken circles: refuse unless most outlines are nearly complete
   if(P.length<4||P.filter(p=>p.u>=.85).length<.7*P.length)return null;
   P.sort((a,b)=>Math.round(a.y/best.r)-Math.round(b.y/best.r)||a.x-b.x);
   const labels=new Int32Array(n),near=new Float32Array(n).fill(1e9);
   P.forEach((p,k)=>{for(let y=Math.max(0,p.y-p.r|0);y<Math.min(h,p.y+p.r);y++)for(let x=Math.max(0,p.x-p.r|0);x<Math.min(w,p.x+p.r);x++){const d=Math.hypot(x-p.x,y-p.y),i=y*w+x;if(d<p.r&&d<near[i]){near[i]=d;labels[i]=k+1}}});
-  return{items:P.map((p,k)=>({id:k+1,x:p.x,y:p.y,area:Math.PI*p.r**2,sure:p.u>=.75,u:p.u})),labels,w,h,ref:Math.PI*best.r**2,ignored:0,low:false,key:null,round:true};
+  return{items:P.map((p,k)=>({id:k+1,x:p.x,y:p.y,area:Math.PI*p.r**2,sure:p.u>=.75,u:p.u,busy:p.busy})),labels,w,h,ref:Math.PI*best.r**2,ignored:0,low:false,key:null,round:true};
 }
 const doubt=r=>r.items.length?r.items.filter(p=>!p.sure).length/r.items.length:1;
 function analyse(img,o={}){
