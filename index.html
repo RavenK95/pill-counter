@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pill counter</title>
+<meta name="claude:search" content="A tablet and capsule counter that works from a photo. Take or choose a picture of pills on a tray and it marks each one and shows the total. Enter a target amount and it says how many more are needed, across several trays. Tap to add or remove a mark. Cobalt counting-tray look with a large count readout. Also called a pill counting app or medication counter.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#10142b);--ink:light-dark(#11162e,#f3f5ff);--soft:light-dark(#525a78,#b3bbdc);--line:light-dark(#cfd5ea,#343c66);--field:light-dark(#eef1fb,#1c2347);--tray:#2145c7;--trayd:#17329a;--red:light-dark(#d3261c,#ff6f63)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Barlow,"Segoe UI",system-ui,sans-serif;display:grid;grid-template-columns:minmax(0,1fr) 340px;overflow-x:clip}
+.tray{background:var(--tray);color:#fff;display:grid;grid-template-rows:auto minmax(0,1fr) auto;height:100%;min-height:480px}
+header,.tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:12px 16px}
+h1{font-size:24px;line-height:1.05;margin:0 auto 0 0;font-weight:700}
+.stage{position:relative;overflow:hidden;background:var(--trayd)}
+canvas#view{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair}
+.stage.drop{outline:4px solid #fff;outline-offset:-4px}
+#busy{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:#fff;color:#11162e;padding:10px 18px;border-radius:99px;font-weight:600}
+#empty{position:absolute;inset:0;display:grid;place-content:center;text-align:center;padding:24px;pointer-events:none}#empty strong{font-size:26px;line-height:1.15;margin-bottom:6px}
+#tip{margin:0 auto 0 0;font-size:15px;flex:1 1 200px}
+.zoom{position:absolute;right:12px;bottom:12px;display:flex;gap:6px}
+button,.btn{font:inherit;font-weight:600;line-height:1;min-height:44px;padding:0 16px;border-radius:99px;border:1.5px solid var(--line);background:transparent;color:inherit;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+.tray button,.tray .btn{border-color:#ffffff80}
+.tray .btn.main{background:#fff;color:#17329a;border-color:#fff}
+.zoom button{background:#fff;color:#17329a;min-width:44px;padding:0 12px;border-color:#fff}
+.tray button[aria-pressed=true]{background:#fff;color:#17329a;border-color:#fff}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible,.btn:focus-within{outline:3px solid #ffb3ab;outline-offset:2px}
+.btn input{position:absolute;opacity:0;width:1px;height:1px}
+[hidden]{display:none!important}
+aside{padding:20px 20px 28px;overflow-y:auto;height:100%;display:grid;gap:18px;align-content:start}
+.read{display:flex;align-items:flex-end;gap:12px}
+#count{font-size:112px;line-height:.8;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.03em}
+.read p{margin:0;color:var(--soft)}
+#diff{font-size:34px;line-height:1.1;font-weight:700}#diff:empty{display:none}#diff.bad,#note.bad{color:var(--red)}
+#bar{height:14px;border-radius:9px;background:var(--field);overflow:hidden}#bar i{display:block;height:100%;background:var(--tray)}
+#sum{display:flex;justify-content:space-between;align-items:center;font-size:20px}#sum button{font-size:16px}
+.hint{margin:0}
+#note{margin:0;font-size:15px}
+#note:empty{display:none}
+label.row{font-size:18px;display:grid;grid-template-columns:1fr auto;gap:2px 10px;align-items:center;font-weight:500}
+.hint{color:var(--soft);font-size:14px;font-weight:400}
+input[type=number]{width:120px;font:700 24px Barlow,sans-serif;height:52px;border-radius:10px;border:1.5px solid var(--line);background:var(--field);color:inherit;padding:0 12px}
+section{border-top:1.5px solid var(--line);padding-top:16px;display:grid;gap:12px}
+aside .go{background:var(--tray);border-color:var(--tray);color:#fff}
+ol{margin:0;padding:0;list-style:none;display:grid;gap:4px}
+ol li{display:flex;justify-content:space-between;align-items:center;font-variant-numeric:tabular-nums}
+ol button{border:0;color:var(--soft);padding:0 8px;font-weight:500}
+@media(max-width:700px){html,body{height:auto}body{display:block}.tray{height:58svh;min-height:400px}#tip{flex-basis:100%;font-size:14px}.tools{gap:6px 8px}#count{font-size:84px}aside{gap:14px;padding-top:16px}section{padding-top:12px;gap:8px}aside{height:auto;overflow:visible;padding-inline:16px}header,.tools{padding:10px 16px}h1{font-size:22px}}
+</style>
+</head>
+<body>
+<main class="tray">
+  <header>
+    <h1>Pill counter</h1>
+    <label class="btn main" id="camBtn">Take photo<input id="cam" type="file" accept="image/*" capture="environment"></label>
+    <label class="btn main">Choose photo<input id="file" type="file" accept="image/*"></label>
+  </header>
+  <div class="stage" id="stage">
+    <canvas id="view" role="img" aria-label="Photo with every counted pill numbered"></canvas>
+    <div id="empty"><strong>Take a photo of the tray</strong>One layer of pills, from directly above, without flash</div>
+    <div id="busy" hidden>Counting</div>
+    <div class="zoom" id="zoom" hidden><button id="zf">Fit</button></div>
+  </div>
+  <div class="tools">
+    <p id="tip">Tap a mark to remove it. Tap a missed pill to add one. Pinch to zoom.</p>
+    <button id="undo" disabled>Undo</button>
+    <button id="tPick" aria-pressed="false">Count by colour</button>
+  </div>
+</main>
+<aside>
+  <div class="read"><output id="count" aria-live="polite">0</output><p id="kind">No photo yet</p></div>
+  <p id="note" role="status"></p>
+  <section class="goal">
+    <label class="row" for="want">Target amount<input id="want" type="number" min="0" inputmode="numeric" placeholder="None"></label>
+    <div id="diff" role="status"></div>
+    <div id="bar" hidden><i></i></div>
+  </section>
+  <section>
+    <button class="go" id="add" disabled>Save and count another tray</button>
+    <ol id="list"></ol>
+    <div id="sum" hidden><strong id="total"></strong><button id="clear">Start over</button></div>
+  </section>
+  <p class="hint">Check that every pill has one mark. This is a counting aid, not a validated dispensing device. Photos stay on this device.</p>
+</aside>
+<script>
+{
+/* ---------- Detection: pure functions on an ImageData ---------- */
+const LIN=Float32Array.from({length:256},(_,i)=>{const c=i/255;return c<=.04045?c/12.92:((c+.055)/1.055)**2.4});
+const CB=Float32Array.from({length:4097},(_,i)=>{const t=i/4096;return t>.008856?Math.cbrt(t):7.787*t+16/116});
+const cb=t=>CB[Math.min(4096,t*4096|0)];
+const median=a=>{const s=[...a].sort((x,y)=>x-y);return s.length?s[s.length>>1]:0};
+
+function toLab(d,n){
+  const L=new Float32Array(n),A=new Float32Array(n),B=new Float32Array(n);
+  for(let i=0,j=0;i<n;i++,j+=4){
+    const r=LIN[d[j]],g=LIN[d[j+1]],b=LIN[d[j+2]];
+    const x=cb((.4124*r+.3576*g+.1805*b)/.9505),y=cb(.2126*r+.7152*g+.0722*b),z=cb((.0193*r+.1192*g+.9505*b)/1.089);
+    L[i]=116*y-16;A[i]=500*(x-y);B[i]=200*(y-z);
+  }
+  return[L,A,B];
+}
+function blur(src,w,h,r){ // box blur, separable
+  const t=new Float32Array(w*h),o=new Float32Array(w*h);
+  for(let y=0;y<h;y++){let s=0,c=0;for(let x=-r;x<w;x++){if(x+r<w){s+=src[y*w+x+r];c++}if(x-r-1>=0){s-=src[y*w+x-r-1];c--}if(x>=0)t[y*w+x]=s/c}}
+  for(let x=0;x<w;x++){let s=0,c=0;for(let y=-r;y<h;y++){if(y+r<h){s+=t[(y+r)*w+x];c++}if(y-r-1>=0){s-=t[(y-r-1)*w+x];c--}if(y>=0)o[y*w+x]=s/c}}
+  return o;
+}
+function solve(M,v){ // Gaussian elimination
+  const n=v.length;M=M.map((r,i)=>[...r,v[i]]);
+  for(let i=0;i<n;i++){let p=i;for(let k=i+1;k<n;k++)if(Math.abs(M[k][i])>Math.abs(M[p][i]))p=k;[M[i],M[p]]=[M[p],M[i]];
+    const q=M[i][i]||1e-9;for(let k=i+1;k<n;k++){const f=M[k][i]/q;for(let c=i;c<=n;c++)M[k][c]-=f*M[i][c]}}
+  const x=Array(n).fill(0);for(let i=n-1;i>=0;i--){let s=M[i][n];for(let c=i+1;c<n;c++)s-=M[i][c]*x[c];x[i]=s/(M[i][i]||1e-9)}
+  return x;
+}
+/* Distance of every pixel from a smoothly lit background surface */
+function backdrop(lab,w,h,same){
+  const [L,A,B]=lab,n=w*h,hist=new Map(),m=Math.round(Math.min(w,h)*.06);
+  for(let y=0;y<h;y+=2)for(let x=0;x<w;x+=2){const i=y*w+x,k=(L[i]/7|0)*4096+((A[i]+128)/7|0)*64+((B[i]+128)/7|0);
+    hist.set(k,(hist.get(k)||0)+(x<m||y<m||x>=w-m||y>=h-m?4:1))}
+  let best=0,key=0;for(const[k]of hist){let s=0;for(const dl of[-4096,0,4096])for(const da of[-64,0,64])for(const db of[-1,0,1])s+=hist.get(k+dl+da+db)||0;if(s>best){best=s;key=k}}
+  const c0=[((key/4096|0)+.5)*7,((key%4096/64|0)+.5)*7-128,(key%64+.5)*7-128];
+  let co=c0.map(c=>[c,0,0,0,0,0]),lim=16;
+  const basis=(x,y)=>{const u=2*x/w-1,v=2*y/h-1;return[1,u,v,u*u,u*v,v*v]},at=(c,b)=>c[0]*b[0]+c[1]*b[1]+c[2]*b[2]+c[3]*b[3]+c[4]*b[4]+c[5]*b[5];
+  let sigma=3;
+  for(let it=0;it<7;it++){
+    const M=Array.from({length:6},()=>Array(6).fill(0)),V=[0,1,2].map(()=>Array(6).fill(0));let cnt=0,se=0;
+    for(let y=0;y<h;y+=4)for(let x=0;x<w;x+=4){const i=y*w+x,b=basis(x,y),dl=L[i]-at(co[0],b),da=A[i]-at(co[1],b),db=B[i]-at(co[2],b),e=Math.hypot(dl,da,db);
+      if(e>lim)continue;cnt++;se+=e*e;for(let p=0;p<6;p++){for(let q=0;q<6;q++)M[p][q]+=b[p]*b[q];V[0][p]+=b[p]*L[i];V[1][p]+=b[p]*A[i];V[2][p]+=b[p]*B[i]}}
+    if(cnt<60)break;
+    for(let p=0;p<6;p++)M[p][p]+=cnt*(p?.002:0);
+    co=V.map(v=>solve(M,v));sigma=Math.sqrt(se/cnt);lim=Math.max(7,Math.min(16,3*sigma));
+  }
+  const D=new Float32Array(n),sh=new Uint8Array(n),K=new Float32Array(n);
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=y*w+x,b=basis(x,y);const l0=at(co[0],b),a0=at(co[1],b),b0=at(co[2],b),dl=L[i]-l0,c=Math.hypot(A[i]-a0,B[i]-b0),q=L[i]/Math.max(1,l0);
+    sh[i]=dl<0&&q>.12&&Math.hypot(A[i]-a0*q,B[i]-b0*q)<7?1:0; // darker with the same hue: looks like shadow
+    K[i]=sh[i]?Math.hypot(dl*.12,c*.3):0;D[i]=Math.min(80,Math.hypot(dl<0?dl*.5:dl,c))}
+  const t=Math.max(5,sigma*2.2,Math.min(otsu(D)*.8,16));
+  // drop shadow-like pixels unless they make up most of what stands out (then the pills are dark)
+  if(same){let a=0,s=0;for(let i=0;i<n;i++)if(D[i]>t){if(sh[i])s++;else if(D[i]>1.5*t)a++}if(a>.5*s)for(let i=0;i<n;i++)if(sh[i])D[i]=K[i]}
+  return{D:blur(D,w,h,1),sigma,t};
+}
+function otsu(D){
+  const H=new Float64Array(160);for(const v of D)H[Math.min(159,v*2|0)]++;
+  let tot=D.length,sum=0;for(let i=0;i<160;i++)sum+=i*H[i];
+  let wb=0,sb=0,best=-1,t=20;for(let i=0;i<160;i++){wb+=H[i];sb+=i*H[i];const wf=tot-wb;if(!wb||!wf)continue;const d=sb/wb-(sum-sb)/wf,v=wb*wf*d*d;if(v>best){best=v;t=i}}
+  return t/2+.5;
+}
+function edt(mask,w,h){ // exact Euclidean distance to the nearest non-mask pixel
+  const INF=1e9,g=new Float64Array(w*h),N=Math.max(w,h)+2,f=new Float64Array(N),v=new Int32Array(N),z=new Float64Array(N+1),out=new Float32Array(w*h);
+  const line=n=>{let k=0;v[0]=0;z[0]=-INF;z[1]=INF;for(let q=1;q<n;q++){let s;for(;;){const p=v[k];s=((f[q]+q*q)-(f[p]+p*p))/(2*q-2*p);if(s<=z[k]&&k>0)k--;else break}k++;v[k]=q;z[k]=s;z[k+1]=INF}};
+  for(let x=0;x<w;x++){for(let y=0;y<h;y++)f[y]=mask[y*w+x]?1e7:0;line(h);let k=0;for(let y=0;y<h;y++){while(z[k+1]<y)k++;g[y*w+x]=(y-v[k])**2+f[v[k]]}}
+  for(let y=0;y<h;y++){for(let x=0;x<w;x++)f[x]=g[y*w+x];line(w);let k=0;for(let x=0;x<w;x++){while(z[k+1]<x)k++;out[y*w+x]=Math.sqrt((x-v[k])**2+f[v[k]])}}
+  return out;
+}
+function components(mask,w,h,val){
+  const lab=new Int32Array(w*h),list=[],st=new Int32Array(w*h);
+  for(let s=0;s<w*h;s++){if(lab[s]||mask[s]!==val)continue;const id=list.length+1;let top=0,area=0,edge=false;st[top++]=s;lab[s]=id;
+    while(top){const i=st[--top],x=i%w,y=i/w|0;area++;if(!x||!y||x===w-1||y===h-1)edge=true;
+      if(x&&!lab[i-1]&&mask[i-1]===val){lab[i-1]=id;st[top++]=i-1}if(x<w-1&&!lab[i+1]&&mask[i+1]===val){lab[i+1]=id;st[top++]=i+1}
+      if(y&&!lab[i-w]&&mask[i-w]===val){lab[i-w]=id;st[top++]=i-w}if(y<h-1&&!lab[i+w]&&mask[i+w]===val){lab[i+w]=id;st[top++]=i+w}}
+    list.push({id,area,edge})}
+  return{lab,list};
+}
+/* Watershed on the distance map; shallow peaks are merged */
+function watershed(E,w,h,depth){
+  const n=w*h,idx=[];for(let i=0;i<n;i++)if(E[i]>0)idx.push(i);
+  const ord=Int32Array.from(idx).sort((a,b)=>E[b]-E[a]),lab=new Int32Array(n),par=[0],peak=[0];
+  const find=a=>{while(par[a]!==a)a=par[a]=par[par[a]];return a};
+  for(const i of ord){const x=i%w,y=i/w|0;let own=0;
+    for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const X=x+dx,Y=y+dy;if((!dx&&!dy)||X<0||Y<0||X>=w||Y>=h)continue;const l=lab[Y*w+X];if(!l)continue;const r=find(l);
+      if(!own){own=r;continue}if(r===own)continue;
+      const lo=peak[r]<peak[own]?r:own,hi=lo===r?own:r;
+      if(peak[lo]-E[i]<Math.max(1,depth*peak[lo])){par[lo]=hi;own=hi}}
+    if(!own){own=par.length;par.push(own);peak.push(E[i])}
+    lab[i]=own}
+  for(let i=0;i<n;i++)if(lab[i])lab[i]=find(lab[i]);
+  return lab;
+}
+function gather(lab,w,h){
+  const m=new Map();for(let i=0;i<lab.length;i++){const l=lab[i];if(!l)continue;let r=m.get(l);if(!r)m.set(l,r={id:l,px:[],edge:false});r.px.push(i);const x=i%w,y=i/w|0;if(!x||!y||x===w-1||y===h-1)r.edge=true}
+  for(const r of m.values())shape(r,w);return m;
+}
+function shape(r,w){
+  let sx=0,sy=0;const n=r.px.length;for(const i of r.px){sx+=i%w;sy+=i/w|0}const cx=sx/n,cy=sy/n;let a=0,b=0,c=0;
+  for(const i of r.px){const x=i%w-cx,y=(i/w|0)-cy;a+=x*x;b+=x*y;c+=y*y}a/=n;b/=n;c/=n;
+  const t=(a+c)/2,q=Math.hypot((a-c)/2,b);Object.assign(r,{area:n,x:cx,y:cy,l1:t+q,l2:Math.max(.3,t-q)});
+  r.fill=n/(4*Math.PI*Math.sqrt(r.l1*r.l2)); // 1 for an ellipse, about .95 for a rectangle, lower for clumps
+  return r;
+}
+/* Fit k pills of a known shape to one region */
+function split(px,w,k,l1,l2){
+  let seed=7;const rnd=()=>(seed=seed*16807%2147483647)/2147483647,step=Math.max(1,px.length/1400),P=[];
+  for(let i=0;i<px.length;i+=step){const p=px[i|0];P.push([p%w,p/w|0])}
+  const cost=(p,c)=>{const x=p[0]-c.x,y=p[1]-c.y,u=x*c.c+y*c.s,v=y*c.c-x*c.s;return u*u/l1+v*v/l2};
+  let mx=0,my=0;for(const p of P){mx+=p[0];my+=p[1]}mx/=P.length;my/=P.length;let a=0,b=0,d=0;for(const p of P){const x=p[0]-mx,y=p[1]-my;a+=x*x;b+=x*y;d+=y*y}
+  const main=.5*Math.atan2(2*b,a-d);let best=null;
+  for(let run=0;run<14;run++){
+    const cs=[];for(let j=0;j<k;j++){let q=P[rnd()*P.length|0];if(j){let far=-1;for(let t=0;t<24;t++){const c=P[rnd()*P.length|0],e=Math.min(...cs.map(o=>(c[0]-o.x)**2+(c[1]-o.y)**2));if(e>far){far=e;q=c}}}
+      const th=run<4?main:run<8?main+Math.PI/2:rnd()*Math.PI;cs.push({x:q[0],y:q[1],c:Math.cos(th),s:Math.sin(th)})}
+    let tot=0;
+    for(let it=0;it<22;it++){tot=0;const S=cs.map(()=>[0,0,0,0,0,0]);
+      for(const p of P){let m=1e18,o=0;for(let j=0;j<k;j++){const e=cost(p,cs[j]);if(e<m){m=e;o=j}}tot+=m;const s=S[o];s[0]++;s[1]+=p[0];s[2]+=p[1];s[3]+=p[0]*p[0];s[4]+=p[0]*p[1];s[5]+=p[1]*p[1]}
+      S.forEach((s,j)=>{if(s[0]<3)return;const c=cs[j];c.x=s[1]/s[0];c.y=s[2]/s[0];const A=s[3]/s[0]-c.x*c.x,B=s[4]/s[0]-c.x*c.y,C=s[5]/s[0]-c.y*c.y,th=.5*Math.atan2(2*B,A-C);c.c=Math.cos(th);c.s=Math.sin(th)})}
+    if(!best||tot<best.tot)best={tot,cs};
+  }
+  const out=best.cs.map(()=>[]);for(const i of px){const p=[i%w,i/w|0];let m=1e18,o=0;best.cs.forEach((c,j)=>{const e=cost(p,c);if(e<m){m=e;o=j}});out[o].push(i)}
+  return out.filter(o=>o.length);
+}
+/* Strength of one pill colour, measured against the typical surface colour. key is [a,b] or "auto" */
+function colourMap([L,A,B],n,key){
+  const sa=[],sb=[];for(let i=0;i<n;i+=37){sa.push(A[i]);sb.push(B[i])}const a0=median(sa),b0=median(sb);let u,v;
+  if(key==="auto"){const H=new Float64Array(36),bin=(a,b)=>((Math.atan2(b,a)/Math.PI+1)*18|0)%36;
+    for(let i=0;i<n;i+=3){const a=A[i]-a0,b=B[i]-b0,c=Math.hypot(a,b);if(c>20)H[bin(a,b)]+=c}
+    let k=0,best=0;for(let i=0;i<36;i++){const s=H[i]+H[(i+1)%36]+H[(i+35)%36];if(s>best){best=s;k=i}}
+    if(best<n*.01)return null;const th=((k+.5)/18-1)*Math.PI;u=Math.cos(th);v=Math.sin(th)}
+  else{u=key[0]-a0;v=key[1]-b0;const c=Math.hypot(u,v);if(c<10)return null;u/=c;v/=c}
+  const D=new Float32Array(n),P=[];
+  for(let i=0;i<n;i++){const a=A[i]-a0,b=B[i]-b0,p=a*u+b*v;D[i]=p>.82*Math.hypot(a,b)?Math.min(80,p):0;if(D[i]>18&&i%3===0)P.push(D[i])}
+  if(P.length<20)return null;P.sort((x,y)=>x-y);
+  return{D,t:Math.max(9,.55*P[P.length*.75|0])}; // reflections in a metal tray are weaker than the pill itself
+}
+const doubt=r=>r.items.length?r.items.filter(p=>!p.sure).length/r.items.length:1;
+function analyse(img,o={}){
+  const r=detect(img,o);if(o.key||o.same===false||doubt(r)<.3)return r;
+  const c=detect(img,{...o,key:"auto"});return c.items.length>2&&doubt(c)<.3?c:r;
+}
+function detect(img,{sens=50,size=100,same=true,key=null}={}){
+  const w=img.width,h=img.height,n=w*h,lab0=toLab(img.data,n),cm=key?colourMap(lab0,n,key):backdrop(lab0,w,h,same);
+  if(!cm)return{items:[],labels:new Int32Array(n),w,h,ref:0,ignored:0,low:false,key};
+  const{D,t:t0}=cm;
+  const t=t0*2**((50-sens)/25);
+  let mask=new Uint8Array(n),sm;for(let i=0;i<n;i++)mask[i]=D[i]>t?1:0;
+  sm=blur(mask,w,h,2);for(let i=0;i<n;i++)mask[i]=sm[i]>.5?1:0;
+  // typical half-width, then close imprints and glare but keep true gaps between pills
+  let E=edt(mask,w,h);
+  {const c=components(mask,w,h,1),pk=new Float32Array(c.list.length+1),o=components(mask,w,h,0),ring=new Int32Array(o.list.length+1); // a thin closed rim is a pale pill
+    for(let i=0;i<n;i++){if(E[i]>pk[c.lab[i]])pk[c.lab[i]]=E[i];if(mask[i]&&i%w&&o.lab[i-1])ring[o.lab[i-1]]=c.lab[i]}
+    const thin=new Set(o.list.filter(c=>!c.edge&&c.area<n*.04&&pk[ring[c.id]]<.4*Math.sqrt(c.area/Math.PI)).map(c=>c.id));
+    if(thin.size){for(let i=0;i<n;i++)if(thin.has(o.lab[i]))mask[i]=1;E=edt(mask,w,h)}}
+  {const c=components(mask,w,h,1),pk=new Float32Array(c.list.length+1);for(let i=0;i<n;i++)if(E[i]>pk[c.lab[i]])pk[c.lab[i]]=E[i];
+    const big=[...pk].filter(v=>v>3).sort((a,b)=>a-b),r=big.length?big[big.length*.6|0]:4;
+    const o=components(mask,w,h,0),sum=new Float32Array(o.list.length+1);for(let i=0;i<n;i++)sum[o.lab[i]]+=D[i];
+    const fill=new Set(o.list.filter(c=>!c.edge&&(c.area<.1*Math.PI*r*r||(c.area<2*r*r&&sum[c.id]/c.area>.6*t))).map(c=>c.id));
+    for(let i=0;i<n;i++)if(fill.has(o.lab[i]))mask[i]=1}
+  E=blur(edt(mask,w,h),w,h,1);for(let i=0;i<n;i++)if(!mask[i])E[i]=0;
+  const lab=watershed(E,w,h,.14),seg=gather(lab,w,h);
+  let R=[...seg.values()].filter(r=>r.area>=Math.max(20,n*.00006)&&r.l1<40*r.l2);
+  const res={items:[],labels:new Int32Array(n),w,h,ref:0,ignored:0,low:false,t,key};
+  if(!R.length)return res;
+  // reference size: the area most regions agree on
+  const pool=R.filter(r=>!r.edge&&r.fill>.9),S=(pool.length>2?pool:R),floor=.12*S.map(r=>r.area).sort((a,b)=>b-a)[Math.min(S.length-1,S.length*.1|0)];
+  let top=null,score=0;for(const r of S){if(r.area<floor)continue;const g=S.filter(q=>q.area>r.area*.78&&q.area<r.area*1.28),v=g.reduce((s,q)=>s+Math.sqrt(q.area),0);if(v>score){score=v;top=g}}
+  top=top||S;const f=size/100,ref=median(top.map(r=>r.area))*f,l1=median(top.map(r=>r.l1))*f,l2=median(top.map(r=>r.l2))*f;res.ref=ref;
+  const out=[];
+  if(same){
+    // join fragments to the neighbour they share most border with
+    const by=new Map(R.map(r=>[r.id,r]));
+    for(const r of [...R].sort((a,b)=>a.area-b.area)){if(r.area>.6*ref||!by.has(r.id))continue;const near=new Map();
+      for(const i of r.px)for(const j of[i-1,i+1,i-w,i+w]){const l=lab[j];if(l&&l!==r.id&&by.has(l))near.set(l,(near.get(l)||0)+1)}
+      let q=0,m=0;for(const[l,c]of near)if(c>m){m=c;q=l}
+      if(q&&m>.5*Math.sqrt(r.area)){const o=by.get(q);for(const i of r.px)lab[i]=q;o.px=o.px.concat(r.px);shape(o,w);by.delete(r.id)}
+      else if(r.area<.35*ref){by.delete(r.id);res.ignored++}}
+    for(const r of by.values()){const q=r.area/ref,k=Math.min(60,Math.round(q));
+      if(k<2){out.push({...r,sure:!(by.size<3&&r.area>.04*n)&&q>.68&&(r.edge||q<1.32&&r.fill>(key?.75:by.size>3?.88:.94))});continue}
+      for(const px of split(r.px,w,k,l1,l2))out.push({...shape({px},w),sure:Math.abs(q-k)<.22&&k<4})}
+  }else for(const r of R){if(r.area<.1*ref){res.ignored++;continue}out.push({...r,sure:r.fill>.9})}
+  out.sort((a,b)=>Math.round(a.y/Math.sqrt(ref))-Math.round(b.y/Math.sqrt(ref))||a.x-b.x);
+  let ds=0,dn=0;out.forEach((r,k)=>{for(const i of r.px){res.labels[i]=k+1;ds+=D[i];dn++}res.items.push({id:k+1,x:r.x,y:r.y,area:r.area,sure:r.sure})});
+  res.low=dn>0&&ds/dn<13;return res;
+}
+
+/* ---------- Drawn trays with a known count, for testing the counter ---------- */
+function scene({n=28,kind='capsule',seed=5,W=1200,H=900,bg='#1b2f86',c1='#d8372c',c2='#f6f1e4',loose=1.04,len=118,wid=44}={}){
+  const c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d',{willReadFrequently:true});let s=seed;const R=()=>(s=s*16807%2147483647)/2147483647;R();R();
+  if(kind==='tablet')len=wid;
+  g.fillStyle=bg;g.fillRect(0,0,W,H);let lg=g.createRadialGradient(W*.3,H*.2,50,W*.5,H*.5,W*.8);lg.addColorStop(0,'#ffffff2e');lg.addColorStop(1,'#0000002e');g.fillStyle=lg;g.fillRect(0,0,W,H);
+  const P=[],ends=p=>{const d=(len-wid)/2;return[-1,-.5,0,.5,1].map(k=>[p.x+Math.cos(p.a)*d*k,p.y+Math.sin(p.a)*d*k])};
+  for(let t=0;P.length<n&&t<60000;t++){let p;
+    if(P.length&&R()<.6){const q=P[R()*P.length|0],a=R()*7,d=wid*loose+R()*(len-wid);p={x:q.x+Math.cos(a)*d,y:q.y+Math.sin(a)*d,a:R()<.4?q.a:R()*3.14}}
+    else p={x:len+R()*(W-2*len),y:len+R()*(H-2*len),a:R()*3.14};
+    if(p.x<len||p.y<len||p.x>W-len||p.y>H-len)continue;const e=ends(p);
+    if(P.every(q=>ends(q).every(u=>e.every(v=>Math.hypot(u[0]-v[0],u[1]-v[1])>=wid*loose))))P.push(p)}
+  for(const p of P){g.save();g.translate(p.x,p.y);
+    g.save();g.translate(4,6);g.rotate(p.a);g.filter='blur(4px)';g.fillStyle='#00000066';g.beginPath();g.roundRect(-len/2,-wid/2,len,wid,wid/2);g.fill();g.restore();
+    g.rotate(p.a);g.beginPath();g.roundRect(-len/2,-wid/2,len,wid,wid/2);g.clip();g.fillStyle=c2;g.fillRect(-len,-wid,2*len,2*wid);
+    if(kind==='capsule'){g.fillStyle=c1;g.fillRect(-len,-wid,len+4,2*wid)}
+    const v=g.createLinearGradient(0,-wid/2,0,wid/2);v.addColorStop(0,'#00000030');v.addColorStop(.3,'#ffffff40');v.addColorStop(.55,'#ffffff00');v.addColorStop(1,'#00000048');g.fillStyle=v;g.fillRect(-len,-wid,2*len,2*wid);
+    if(kind==='tablet'){g.strokeStyle='#00000040';g.lineWidth=2.5;g.beginPath();g.moveTo(-wid/2,0);g.lineTo(wid/2,0);g.stroke()}
+    else{g.fillStyle='#ffffff90';g.beginPath();g.roundRect(-len*.36,-wid*.27,len*.6,wid*.11,4);g.fill()}
+    g.restore()}
+  const im=g.getImageData(0,0,W,H);for(let i=0;i<im.data.length;i+=4){const e=(R()-.5)*12;im.data[i]+=e;im.data[i+1]+=e;im.data[i+2]+=e}g.putImageData(im,0,0);
+  c.truth=P.length;return c;
+}
+window.PillCounter={analyse,scene};
+
+/* ---------- App ---------- */
+const $=i=>document.getElementById(i),view=$('view'),ctx=view.getContext('2d'),work=document.createElement('canvas'),over=document.createElement('canvas');
+let src=null,added=false,res=null,items=[],map={f:1,ox:0,oy:0},hist=[],V={s:1,x:0,y:0},pick=false,ptr=new Map(),moved=false,start=null;
+let key=null;let keep={tally:[],want:''};try{keep={...keep,...JSON.parse(sessionStorage.getItem('pill-counter')||'{}')}}catch{}
+const save=()=>{try{sessionStorage.setItem('pill-counter',JSON.stringify(keep))}catch{}};
+const opts=()=>({key});
+const snap=()=>{hist.push({items,res,map,o:last});if(hist.length>40)hist.shift()};
+let last=opts(),job=0;
+
+function count(){
+  const my=++job;$('busy').hidden=false;
+  setTimeout(()=>{if(my!==job)return;
+    try{const a={x:0,y:0,w:src.width,h:src.height},f=Math.min(1,1000/Math.max(a.w,a.h));
+      work.width=Math.max(8,a.w*f|0);work.height=Math.max(8,a.h*f|0);const g=work.getContext('2d',{willReadFrequently:true});g.imageSmoothingQuality='high';
+      g.drawImage(src,a.x,a.y,a.w,a.h,0,0,work.width,work.height);
+      last=opts();res=analyse(g.getImageData(0,0,work.width,work.height),last);map={f:work.width/a.w,ox:a.x,oy:a.y};
+      const r=Math.sqrt((res.ref||400)/Math.PI)/map.f;items=res.items.map(p=>({id:p.id,x:p.x/map.f+a.x,y:p.y/map.f+a.y,r,sure:p.sure}));
+    }catch(e){res=null;items=[];console.error(e)}
+    $('busy').hidden=true;outline();show()},30);
+}
+function outline(){
+  if(!res)return;const{w,h,labels}=res;over.width=w;over.height=h;const g=over.getContext('2d'),im=g.createImageData(w,h),u=new Uint32Array(im.data.buffer),on=new Set(items.map(p=>p.id));
+  const L=i=>on.has(labels[i])?labels[i]:0;
+  for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const i=y*w+x,l=labels[i];if(!l||!on.has(l))continue;if(L(i-1)!==l||L(i+1)!==l||L(i-w)!==l||L(i+w)!==l)u[i]=0xffffffff}
+  g.putImageData(im,0,0);
+}
+function show(){
+  if(added&&keep.tally.at(-1)!==items.length){keep.tally[keep.tally.length-1]=items.length;return tally()} // a correction after saving updates the saved tray
+  const n=items.length,un=items.filter(p=>!p.sure).length,poor=src&&un>=Math.max(1,n*.3),m=[];
+  $('count').value=n;$('kind').textContent=!src?'No photo yet':n===1?'pill on this tray':'pills on this tray';if(src&&keep.tally.length>(added?1:0))$('kind').textContent+=', '+(keep.tally.reduce((a,b)=>a+b,0)+(added?0:n))+' in total';
+  if(src&&res){
+    if(!n)m.push(key?'That colour is too close to the surface. Tap Undo, then try a stronger colour.':'No pills found. Try a plain surface that contrasts with the pills.');
+    else if(poor)m.push('Hard to read, so do not rely on this count. Spread the pills out and retake'+(res.key?'.':', or tap Count by colour.'));
+    else{if(un)m.push('Check the '+(un===1?'yellow mark.':un+' yellow marks.'));if(res.low)m.push('The pills are close in colour to the surface, so some may be missed.')}
+    if(n&&res.key)m.push('Counted by colour, one mark for each coloured end.')}
+  $('note').textContent=m.join(' ');$('note').className=poor?'bad':'';$('undo').disabled=!hist.length;$('add').disabled=!n||added;
+  $('add').textContent=added?'Saved. Take the next photo':'Save and count another tray';goal();draw();
+}
+/* Target minus everything saved, minus this tray unless it is already saved */
+function goal(){
+  const want=parseInt($('want').value),have=keep.tally.reduce((a,b)=>a+b,0)+(added?0:items.length),d=want-have,ok=want>0;
+  $('diff').textContent=!ok?'':d>0?d+' more needed':d<0?-d+' too many':'Target reached';$('diff').className=ok&&d<0?'bad':'';
+  $('bar').hidden=!ok;$('bar').firstChild.style.width=ok?Math.min(100,have/want*100)+'%':0;
+}
+function draw(){
+  const q=devicePixelRatio||1,W=view.clientWidth,H=view.clientHeight;if(view.width!==(W*q|0)||view.height!==(H*q|0)){view.width=W*q|0;view.height=H*q|0}
+  ctx.setTransform(q,0,0,q,0,0);ctx.clearRect(0,0,W,H);if(!src)return;
+  ctx.imageSmoothingQuality='high';ctx.drawImage(src,V.x,V.y,src.width*V.s,src.height*V.s);
+  if(res)ctx.drawImage(over,V.x+map.ox*V.s,V.y+map.oy*V.s,res.w/map.f*V.s,res.h/map.f*V.s);
+  ctx.textAlign='center';ctx.textBaseline='middle';
+  items.forEach((p,i)=>{const x=V.x+p.x*V.s,y=V.y+p.y*V.s,r=Math.max(4,Math.min(14,p.r*V.s*.72));if(x<-20||y<-20||x>W+20||y>H+20)return;
+    ctx.beginPath();ctx.arc(x,y,r,0,7);ctx.fillStyle=p.sure?'#11162e':'#ffdd33';ctx.fill();ctx.lineWidth=1.5;ctx.strokeStyle=p.sure?'#fff':'#11162e';ctx.stroke();
+    if(r>=8){ctx.fillStyle=p.sure?'#fff':'#11162e';ctx.font=`600 ${Math.min(13,r*1.05)}px Barlow,sans-serif`;ctx.fillText(i+1,x,y+.5)}});
+}
+function fit(){if(!src)return;const a={x:0,y:0,w:src.width,h:src.height},W=view.clientWidth,H=view.clientHeight,s=Math.min(W/a.w,H/a.h);V={s,x:(W-a.w*s)/2-a.x*s,y:(H-a.h*s)/2-a.y*s};$('zoom').hidden=true;draw()}
+function zoom(k,x=view.clientWidth/2,y=view.clientHeight/2){if(!src)return;const lo=Math.min(view.clientWidth/src.width,view.clientHeight/src.height)*.8,s=Math.max(lo,Math.min(8,V.s*k));k=s/V.s;V={s,x:x-(x-V.x)*k,y:y-(y-V.y)*k};$('zoom').hidden=false;draw()}
+function setPick(on){pick=on;$('tPick').setAttribute('aria-pressed',on);$('tip').textContent=on?'Now tap the colour to count, such as the orange end of a capsule.':'Tap a mark to remove it. Tap a missed pill to add one. Pinch to zoom.'}
+function load(c){src=c;added=false;key=null;hist=[];res=null;items=[];setPick(false);$('empty').hidden=true;fit();count()}
+async function open(file){
+  if(!file)return;const url=URL.createObjectURL(file);$('busy').hidden=false;
+  try{const im=new Image();im.src=url;await im.decode();const f=Math.min(1,2400/Math.max(im.naturalWidth,im.naturalHeight)),c=document.createElement('canvas');c.width=im.naturalWidth*f|0;c.height=im.naturalHeight*f|0;const g=c.getContext('2d');g.imageSmoothingQuality='high';g.drawImage(im,0,0,c.width,c.height);load(c)}
+  catch{$('busy').hidden=true;$('note').textContent='That file could not be opened as an image. Try a JPEG or PNG.'}
+  finally{URL.revokeObjectURL(url)}
+}
+function tap(sx,sy){
+  if(!src||!res)return;const x=(sx-V.x)/V.s,y=(sy-V.y)/V.s;if(x<0||y<0||x>src.width||y>src.height)return;
+  if(pick){const d=src.getContext('2d').getImageData(Math.max(0,x-2|0),Math.max(0,y-2|0),5,5).data,[,A,B]=toLab(d,25);snap();key=[median(A),median(B)];setPick(false);count();return}
+  const near=items.map(p=>[Math.hypot(p.x-x,p.y-y)*V.s,p]).sort((a,b)=>a[0]-b[0])[0];snap();
+  if(near&&near[0]<17)items=items.filter(p=>p!==near[1]);
+  else items=[...items,{id:-Date.now(),x,y,r:items[0]?.r||Math.sqrt((res.ref||400)/Math.PI)/map.f,sure:true}];
+  outline();show();
+}
+const at=e=>{const b=view.getBoundingClientRect();return[e.clientX-b.left,e.clientY-b.top]};
+view.addEventListener('pointerdown',e=>{view.setPointerCapture(e.pointerId);const p=at(e);ptr.set(e.pointerId,p);if(ptr.size===1){moved=false;start=p}else moved=true});
+view.addEventListener('pointermove',e=>{const o=ptr.get(e.pointerId);if(!o||!src)return;const p=at(e);
+  if(ptr.size===2){const q=[...ptr].find(([k])=>k!==e.pointerId)[1],k=Math.hypot(p[0]-q[0],p[1]-q[1])/Math.max(1,Math.hypot(o[0]-q[0],o[1]-q[1]));V.x+=(p[0]-o[0])/2;V.y+=(p[1]-o[1])/2;zoom(k,(p[0]+q[0])/2,(p[1]+q[1])/2)}
+  else if(moved||Math.hypot(p[0]-start[0],p[1]-start[1])>8){moved=true;$('zoom').hidden=false;V.x+=p[0]-o[0];V.y+=p[1]-o[1];draw()}
+  if(moved)ptr.set(e.pointerId,p)});
+const up=e=>{if(!ptr.has(e.pointerId))return;ptr.delete(e.pointerId);
+  if(!moved&&e.type==='pointerup')tap(...at(e))};
+view.addEventListener('pointerup',up);view.addEventListener('pointercancel',up);
+view.addEventListener('wheel',e=>{e.preventDefault();zoom(Math.exp(-e.deltaY*.0015),...at(e))},{passive:false});
+$('zf').onclick=fit;
+$('tPick').onclick=()=>{if(src)setPick(!pick)};
+$('undo').onclick=()=>{const p=hist.pop();if(!p)return;job++;$('busy').hidden=true;({items,res,map}=p);last=p.o;key=last.key;outline();show()};
+for(const i of['cam','file'])$(i).addEventListener('change',e=>{open(e.target.files[0]);e.target.value=''});
+if(!matchMedia('(pointer:coarse)').matches)$('camBtn').hidden=true;
+addEventListener('paste',e=>{const f=[...(e.clipboardData?.files||[])].find(f=>f.type.startsWith('image/'));if(f)open(f)});
+addEventListener('dragover',e=>{e.preventDefault();$('stage').classList.add('drop')});addEventListener('dragleave',()=>$('stage').classList.remove('drop'));
+addEventListener('drop',e=>{e.preventDefault();$('stage').classList.remove('drop');open(e.dataTransfer.files[0])});
+function tally(){
+  $('list').innerHTML=keep.tally.map((c,i)=>`<li><span>Tray ${i+1}: ${+c}</span><button data-i="${i}" aria-label="Remove tray ${i+1}">Remove</button></li>`).join('');
+  $('sum').hidden=!keep.tally.length;$('total').textContent='Saved total '+keep.tally.reduce((a,b)=>a+b,0);save();show()}
+$('add').onclick=()=>{keep.tally.push(items.length);added=true;tally()};
+$('clear').onclick=()=>{keep.tally=[];added=false;tally()};
+$('list').onclick=e=>{const i=e.target.dataset.i;if(i===undefined)return;if(added&&+i===keep.tally.length-1)added=false;keep.tally.splice(+i,1);tally()};
+$('want').addEventListener('input',()=>{keep.want=$('want').value;save();goal()});
+const ro=new ResizeObserver(()=>fit());ro.observe(view);
+const boot=d=>{if(d&&d.keep)keep=d.keep;$('want').value=keep.want;tally()};
+window.claude?.hot?.snapshot?.(()=>({keep}));
+window.claude?.hot?.ready?window.claude.hot.ready(boot):boot(window.claude?.hot?.data);
+}
+</script>
+</body>
+</html>
