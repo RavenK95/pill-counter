@@ -223,9 +223,40 @@ function colourMap([L,A,B],n,key){
   if(P.length<20)return null;P.sort((x,y)=>x-y);
   return{D,t:Math.max(9,.55*P[P.length*.75|0])}; // reflections in a metal tray are weaker than the pill itself
 }
+/* Round tablets by their edges, for tablets the same shade as the tray. Finds one shared radius, then checks each circle all the way round */
+function detectRound(img,{size=100}={}){
+  const w=img.width,h=img.height,n=w*h,lab=toLab(img.data,n),L=blur(lab[0],w,h,1),gx=new Float32Array(n),gy=new Float32Array(n),E=[];
+  for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const i=y*w+x,a=(L[i+1]-L[i-1])/2,b=(L[i+w]-L[i-w])/2,m=Math.hypot(a,b);gx[i]=a;gy[i]=b;if(m>.9)E.push(i,a/m,b/m,Math.min(1,m/2))}
+  const C=[],S=[];for(let k=0;k<48;k++){C.push(Math.cos(k*Math.PI/24));S.push(Math.sin(k*Math.PI/24))}
+  const support=(x,y,r)=>{ // share of the outline with an edge, lighter or darker side alike
+    let hit=0,all=0;const d=Math.max(1,r*.07);for(let k=0;k<48;k++){let best=-9,ok=false;
+    for(let q=-1;q<=1;q+=.5){const X=Math.round(x+C[k]*(r+q*d)),Y=Math.round(y+S[k]*(r+q*d));if(X<1||Y<1||X>=w-1||Y>=h-1)continue;ok=true;const i=Y*w+X,g=Math.abs(gx[i]*C[k]+gy[i]*S[k]),m=Math.hypot(gx[i],gy[i]);if(g>.75*m&&g>best)best=g}
+    if(ok){all++;if(best>.7)hit++}}return all<26?0:hit/all};
+  const centres=(r,s,min)=>{ // votes for circle centres of radius r; s=1 for pills lighter at the edge than what surrounds them
+    const V=new Float32Array(n);for(let j=0;j<E.length;j+=4){const i=E[j],x=Math.round(i%w+s*E[j+1]*r),y=Math.round((i/w|0)+s*E[j+2]*r);if(x>=0&&y>=0&&x<w&&y<h)V[y*w+x]+=E[j+3]}
+    const k=Math.max(1,Math.round(r*.09)),A=blur(V,w,h,k),f=(2*k+1)**2/(2*Math.PI*r),P=[];
+    for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const i=y*w+x,v=A[i]*f;if(v>.28&&A[i]>=A[i-1]&&A[i]>=A[i+1]&&A[i]>=A[i-w]&&A[i]>=A[i+w])P.push([v,x,y])}
+    P.sort((a,b)=>b[0]-a[0]);const out=[];for(const[,x,y]of P){if(out.length>600)break;if(out.some(o=>Math.hypot(o.x-x,o.y-y)<r*1.5))continue;const u=support(x,y,r);if(u>=min)out.push({x,y,r,u})}return out};
+  let best=null;const M=Math.max(w,h);
+  for(const s of[1,-1]){for(let r=Math.max(8,M*.011);r<M*.13;r*=1.09){const c=centres(r,s,.72),v=c.reduce((a,p)=>a+p.u*p.u,0)*r;if(c.length>3&&(!best||v>best.v))best={v,r,s,c}}if(best)break}
+  if(!best)return null;
+  // sizes vary a little with perspective: look again just around the shared radius
+  const all=[];for(const q of[.9,.95,1,1.05,1.1])all.push(...centres(best.r*q,best.s,.6));all.sort((a,b)=>b.u-a.u);
+  let P=[];for(const p of all)if(!P.some(o=>Math.hypot(o.x-p.x,o.y-p.y)<best.r*1.5))P.push(p);
+  for(const p of P){const v=[0,0,0];let c=0,sq=0;const R=p.r*.7;for(let y=Math.max(0,p.y-R|0);y<Math.min(h,p.y+R);y++)for(let x=Math.max(0,p.x-R|0);x<Math.min(w,p.x+R);x++)if((x-p.x)**2+(y-p.y)**2<R*R){const i=y*w+x;for(let q=0;q<3;q++)v[q]+=lab[q][i];sq+=lab[0][i]**2;c++}p.v=v.map(t=>t/c);p.sd=Math.sqrt(Math.max(0,sq/c-p.v[0]**2))}
+  const top=P.filter(p=>p.u>.72),mid=[0,1,2].map(q=>median(top.map(p=>p.v[q]))),sd=median(top.map(p=>p.sd));
+  P=P.filter(p=>Math.hypot(p.v[1]-mid[1],p.v[2]-mid[2])<9&&Math.abs(p.v[0]-mid[0])<24&&p.sd<sd*2.5+3);
+  // heaps and oval pills give broken circles: refuse unless most outlines are nearly complete
+  if(P.length<4||P.filter(p=>p.u>=.85).length<.7*P.length)return null;
+  P.sort((a,b)=>Math.round(a.y/best.r)-Math.round(b.y/best.r)||a.x-b.x);
+  const labels=new Int32Array(n),near=new Float32Array(n).fill(1e9);
+  P.forEach((p,k)=>{for(let y=Math.max(0,p.y-p.r|0);y<Math.min(h,p.y+p.r);y++)for(let x=Math.max(0,p.x-p.r|0);x<Math.min(w,p.x+p.r);x++){const d=Math.hypot(x-p.x,y-p.y),i=y*w+x;if(d<p.r&&d<near[i]){near[i]=d;labels[i]=k+1}}});
+  return{items:P.map((p,k)=>({id:k+1,x:p.x,y:p.y,area:Math.PI*p.r**2,sure:p.u>=.75,u:p.u})),labels,w,h,ref:Math.PI*best.r**2,ignored:0,low:false,key:null,round:true};
+}
 const doubt=r=>r.items.length?r.items.filter(p=>!p.sure).length/r.items.length:1;
 function analyse(img,o={}){
   const r=detect(img,o);if(o.key||o.same===false||doubt(r)<.3)return r;
+  const q=detectRound(img,o);if(q&&doubt(q)<.3)return q;
   const c=detect(img,{...o,key:"auto"});return c.items.length>2&&doubt(c)<.3?c:r;
 }
 function detect(img,{sens=50,size=100,same=true,key=null}={}){
@@ -295,7 +326,7 @@ function scene({n=28,kind='capsule',seed=5,W=1200,H=900,bg='#1b2f86',c1='#d8372c
   const im=g.getImageData(0,0,W,H);for(let i=0;i<im.data.length;i+=4){const e=(R()-.5)*12;im.data[i]+=e;im.data[i+1]+=e;im.data[i+2]+=e}g.putImageData(im,0,0);
   c.truth=P.length;return c;
 }
-window.PillCounter={analyse,scene};
+window.PillCounter={analyse,scene,detect,detectRound};
 
 /* ---------- App ---------- */
 const $=i=>document.getElementById(i),view=$('view'),ctx=view.getContext('2d'),work=document.createElement('canvas'),over=document.createElement('canvas');
@@ -331,6 +362,7 @@ function show(){
     if(!n)m.push(key?'That colour is too close to the surface. Tap Undo, then try a stronger colour.':'No pills found. Try a plain surface that contrasts with the pills.');
     else if(poor)m.push('Hard to read, so do not rely on this count. Spread the pills out and retake'+(res.key?'.':', or tap Count by colour.'));
     else{if(un)m.push('Check the '+(un===1?'yellow mark.':un+' yellow marks.'));if(res.low)m.push('The pills are close in colour to the surface, so some may be missed.')}
+    if(n&&res.round)m.push('Counted by round shape. Look for any tablet without a mark.');
     if(n&&res.key)m.push('Counted by colour, one mark for each coloured end.')}
   $('note').textContent=m.join(' ');$('note').className=poor?'bad':'';$('undo').disabled=!hist.length;$('add').disabled=!n||added;
   $('add').textContent=added?'Saved. Take the next photo':'Save and count another tray';goal();draw();
