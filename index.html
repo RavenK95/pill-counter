@@ -49,7 +49,7 @@ aside .go{background:var(--tray);border-color:var(--tray);color:#fff}
 ol{margin:0;padding:0;list-style:none;display:grid;gap:4px}
 ol li{display:flex;justify-content:space-between;align-items:center;font-variant-numeric:tabular-nums}
 ol button{border:0;color:var(--soft);padding:0 8px;font-weight:500}
-@media(max-width:700px){html,body{height:auto}body{display:block}.tray{height:58svh;min-height:400px}#tip{flex-basis:100%;font-size:14px}.tools{gap:6px 8px}#count{font-size:84px}aside{gap:14px;padding-top:16px}section{padding-top:12px;gap:8px}aside{height:auto;overflow:visible;padding-inline:16px}header,.tools{padding:10px 16px}h1{font-size:22px}}
+@media(max-width:700px){html,body{height:auto}body{display:block}.tray{height:58svh;min-height:400px}#tip{flex-basis:100%;font-size:14px}.tools{gap:6px 8px}#count{font-size:84px}aside{gap:14px;padding-top:16px}section{padding-top:12px;gap:8px}aside{height:auto;overflow:visible;padding-inline:16px}header,.tools{padding:10px 12px}header{flex-wrap:nowrap}h1{font-size:20px}.tray button,.tray .btn{padding:0 12px;font-size:15px;white-space:nowrap}}
 </style>
 </head>
 <body>
@@ -66,7 +66,7 @@ ol button{border:0;color:var(--soft);padding:0 8px;font-weight:500}
     <div class="zoom" id="zoom" hidden><button id="zf">Fit</button></div>
   </div>
   <div class="tools">
-    <p id="tip">Tap a mark to remove it. Tap a missed pill to add one. Pinch to zoom.</p>
+    <p id="tip">Tap to add or remove a mark. Pinch to zoom.</p>
     <button id="undo" disabled>Undo</button>
     <button id="tPick" aria-pressed="false">Count by colour</button>
     <button id="peek" aria-pressed="false" disabled>Show photo</button>
@@ -95,19 +95,21 @@ const CB=Float32Array.from({length:4097},(_,i)=>{const t=i/4096;return t>.008856
 const cb=t=>CB[Math.min(4096,t*4096|0)];
 const median=a=>{const s=[...a].sort((x,y)=>x-y);return s.length?s[s.length>>1]:0};
 
+let labOf=null;
 function toLab(d,n){
+  if(labOf?.d===d)return labOf.v;
   const L=new Float32Array(n),A=new Float32Array(n),B=new Float32Array(n);
   for(let i=0,j=0;i<n;i++,j+=4){
     const r=LIN[d[j]],g=LIN[d[j+1]],b=LIN[d[j+2]];
     const x=cb((.4124*r+.3576*g+.1805*b)/.9505),y=cb(.2126*r+.7152*g+.0722*b),z=cb((.0193*r+.1192*g+.9505*b)/1.089);
     L[i]=116*y-16;A[i]=500*(x-y);B[i]=200*(y-z);
   }
-  return[L,A,B];
+  const v=[L,A,B];if(n>1e4)labOf={d,v};return v;
 }
-function blur(src,w,h,r){ // box blur, separable
-  const t=new Float32Array(w*h),o=new Float32Array(w*h);
+function blur(src,w,h,r,t=new Float32Array(w*h),o=new Float32Array(w*h)){ // box blur, separable
   for(let y=0;y<h;y++){let s=0,c=0;for(let x=-r;x<w;x++){if(x+r<w){s+=src[y*w+x+r];c++}if(x-r-1>=0){s-=src[y*w+x-r-1];c--}if(x>=0)t[y*w+x]=s/c}}
-  for(let x=0;x<w;x++){let s=0,c=0;for(let y=-r;y<h;y++){if(y+r<h){s+=t[(y+r)*w+x];c++}if(y-r-1>=0){s-=t[(y-r-1)*w+x];c--}if(y>=0)o[y*w+x]=s/c}}
+  const s=new Float64Array(w);let c=0;
+  for(let y=-r;y<h;y++){const a=(y+r)*w,b=(y-r-1)*w,k=y*w;if(y+r<h){for(let x=0;x<w;x++)s[x]+=t[a+x];c++}if(b>=0){for(let x=0;x<w;x++)s[x]-=t[b+x];c--}if(y>=0)for(let x=0;x<w;x++)o[k+x]=s[x]/c}
   return o;
 }
 function solve(M,v){ // Gaussian elimination
@@ -136,9 +138,10 @@ function backdrop(lab,w,h,same){
     co=V.map(v=>solve(M,v));sigma=Math.sqrt(se/cnt);lim=Math.max(7,Math.min(16,3*sigma));
   }
   const D=new Float32Array(n),sh=new Uint8Array(n),K=new Float32Array(n);
-  for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=y*w+x,b=basis(x,y);const l0=at(co[0],b),a0=at(co[1],b),b0=at(co[2],b),dl=L[i]-l0,c=Math.hypot(A[i]-a0,B[i]-b0),q=L[i]/Math.max(1,l0);
-    sh[i]=dl<0&&q>.12&&Math.hypot(A[i]-a0*q,B[i]-b0*q)<7?1:0; // darker with the same hue: looks like shadow
-    K[i]=sh[i]?Math.hypot(dl*.12,c*.3):0;D[i]=Math.min(80,Math.hypot(dl<0?dl*.5:dl,c))}
+  const hyp=(a,b)=>Math.sqrt(a*a+b*b);
+  for(let y=0;y<h;y++){const v=2*y/h-1,row=co.map(c=>[c[0]+c[2]*v+c[5]*v*v,c[1]+c[4]*v,c[3]]),[l,p,m]=row;for(let x=0;x<w;x++){const i=y*w+x,u=2*x/w-1,l0=l[0]+u*(l[1]+u*l[2]),a0=p[0]+u*(p[1]+u*p[2]),b0=m[0]+u*(m[1]+u*m[2]),dl=L[i]-l0,c=hyp(A[i]-a0,B[i]-b0),q=L[i]/Math.max(1,l0);
+    sh[i]=dl<0&&q>.12&&hyp(A[i]-a0*q,B[i]-b0*q)<7?1:0; // darker with the same hue: looks like shadow
+    K[i]=sh[i]?hyp(dl*.12,c*.3):0;D[i]=Math.min(80,hyp(dl<0?dl*.5:dl,c))}}
   const t=Math.max(5,sigma*2.2,Math.min(otsu(D)*.8,16));
   // drop shadow-like pixels unless they make up most of what stands out (then the pills are dark)
   if(same){let a=0,s=0;for(let i=0;i<n;i++)if(D[i]>t){if(sh[i])s++;else if(D[i]>1.5*t)a++}if(a>.5*s)for(let i=0;i<n;i++)if(sh[i])D[i]=K[i]}
@@ -226,16 +229,16 @@ function colourMap([L,A,B],n,key){
 }
 /* Round tablets by their edges, for tablets the same shade as the tray. Finds one shared radius, then checks each circle all the way round */
 function detectRound(img,{size=100}={}){
-  const w=img.width,h=img.height,n=w*h,lab=toLab(img.data,n),L=blur(lab[0],w,h,1),gx=new Float32Array(n),gy=new Float32Array(n),E=[];
-  for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const i=y*w+x,a=(L[i+1]-L[i-1])/2,b=(L[i+w]-L[i-w])/2,m=Math.hypot(a,b);gx[i]=a;gy[i]=b;if(m>.9)E.push(i,a/m,b/m,Math.min(1,m/2))}
+  const w=img.width,h=img.height,n=w*h,lab=toLab(img.data,n),L=blur(lab[0],w,h,1),gx=new Float32Array(n),gy=new Float32Array(n),mg=new Float32Array(n),EX=new Float32Array(n),EY=new Float32Array(n),EU=new Float32Array(n),EV=new Float32Array(n),EM=new Float32Array(n),V=new Float32Array(n),b1=new Float32Array(n),b2=new Float32Array(n);let ne=0;
+  for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const i=y*w+x,a=(L[i+1]-L[i-1])/2,b=(L[i+w]-L[i-w])/2,m=Math.sqrt(a*a+b*b);gx[i]=a;gy[i]=b;mg[i]=m;if(m>.9){EX[ne]=x;EY[ne]=y;EU[ne]=a/m;EV[ne]=b/m;EM[ne++]=Math.min(1,m/2)}}
   const C=[],S=[];for(let k=0;k<48;k++){C.push(Math.cos(k*Math.PI/24));S.push(Math.sin(k*Math.PI/24))}
   const support=(x,y,r)=>{ // share of the outline with an edge, lighter or darker side alike
     let hit=0,all=0;const d=Math.max(1,r*.07);for(let k=0;k<48;k++){let best=-9,ok=false;
-    for(let q=-1;q<=1;q+=.5){const X=Math.round(x+C[k]*(r+q*d)),Y=Math.round(y+S[k]*(r+q*d));if(X<1||Y<1||X>=w-1||Y>=h-1)continue;ok=true;const i=Y*w+X,g=Math.abs(gx[i]*C[k]+gy[i]*S[k]),m=Math.hypot(gx[i],gy[i]);if(g>.75*m&&g>best)best=g}
+    for(let q=-1;q<=1;q+=.5){const X=Math.round(x+C[k]*(r+q*d)),Y=Math.round(y+S[k]*(r+q*d));if(X<1||Y<1||X>=w-1||Y>=h-1)continue;ok=true;const i=Y*w+X,g=Math.abs(gx[i]*C[k]+gy[i]*S[k]),m=mg[i];if(g>.75*m&&g>best)best=g}
     if(ok){all++;if(best>.7)hit++}}return all<26?0:hit/all};
   const centres=(r,s,min)=>{ // votes for circle centres of radius r; s=1 for pills lighter at the edge than what surrounds them
-    const V=new Float32Array(n);for(let j=0;j<E.length;j+=4){const i=E[j],x=Math.round(i%w+s*E[j+1]*r),y=Math.round((i/w|0)+s*E[j+2]*r);if(x>=0&&y>=0&&x<w&&y<h)V[y*w+x]+=E[j+3]}
-    const k=Math.max(1,Math.round(r*.09)),A=blur(V,w,h,k),f=(2*k+1)**2/(2*Math.PI*r),P=[];
+    const q=s*r;V.fill(0);for(let j=0;j<ne;j++){const x=Math.floor(EX[j]+EU[j]*q+.5),y=Math.floor(EY[j]+EV[j]*q+.5);if(x>=0&&y>=0&&x<w&&y<h)V[y*w+x]+=EM[j]}
+    const k=Math.max(1,Math.round(r*.09)),A=blur(V,w,h,k,b1,b2),f=(2*k+1)**2/(2*Math.PI*r),P=[];
     for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const i=y*w+x,v=A[i]*f;if(v>.28&&A[i]>=A[i-1]&&A[i]>=A[i+1]&&A[i]>=A[i-w]&&A[i]>=A[i+w])P.push([v,x,y])}
     P.sort((a,b)=>b[0]-a[0]);const out=[];for(const[,x,y]of P){if(out.length>600)break;if(out.some(o=>Math.hypot(o.x-x,o.y-y)<r*1.5))continue;const u=support(x,y,r);if(u>=min)out.push({x,y,r,u})}return out};
   let best=null;const M=Math.max(w,h);
@@ -259,14 +262,15 @@ function detectRound(img,{size=100}={}){
 }
 const doubt=r=>r.items.length?r.items.filter(p=>!p.sure).length/r.items.length:1;
 function analyse(img,o={}){
-  const r=detect(img,o),d=doubt(r);if(o.key||o.same===false||!d)return r;
-  const q=detectRound(img,o),R=Math.sqrt(r.ref/Math.PI);
+  if(o.key||o.same===false)return detect(img,o);
+  const r=detect(img,{...o,brief:true}),d=r?doubt(r):1;if(!d)return r;
+  const q=detectRound(img,o),R=r&&Math.sqrt(r.ref/Math.PI);
   // few doubts, such as a tablet split along its score line: only switch if round shapes account for every mark
   if(q&&doubt(q)<Math.min(.3,d)&&(d>=.3||r.items.every(p=>q.items.some(t=>Math.hypot(t.x-p.x,t.y-p.y)<R*.75))))return q;
   if(d<.3)return r;
-  const c=detect(img,{...o,key:"auto"});return c.items.length>2&&doubt(c)<.3?c:r;
+  const c=detect(img,{...o,key:"auto"});return c.items.length>2&&doubt(c)<.3?c:r||detect(img,o);
 }
-function detect(img,{sens=50,size=100,same=true,key=null}={}){
+function detect(img,{sens=50,size=100,same=true,key=null,brief=false}={}){
   const w=img.width,h=img.height,n=w*h,lab0=toLab(img.data,n),cm=key?colourMap(lab0,n,key):backdrop(lab0,w,h,same);
   if(!cm)return{items:[],labels:new Int32Array(n),w,h,ref:0,ignored:0,low:false,key};
   const{D,t:t0}=cm;
@@ -302,6 +306,13 @@ function detect(img,{sens=50,size=100,same=true,key=null}={}){
       let q=0,m=0;for(const[l,c]of near)if(c>m){m=c;q=l}
       if(q&&m>.5*Math.sqrt(r.area)){const o=by.get(q);for(const i of r.px)lab[i]=q;o.px=o.px.concat(r.px);shape(o,w);by.delete(r.id)}
       else if(r.area<.35*ref){by.delete(r.id);res.ignored++}}
+    // a score line can cut a tablet in two: join two pieces that do not touch if together they make one pill of the usual size and shape
+    const bits=[...by.values()].filter(r=>r.area>.25*ref&&r.area<.7*ref),pairs=[];
+    for(let i=0;i<bits.length;i++)for(let j=i+1;j<bits.length;j++){const a=bits[i],b=bits[j];if(Math.hypot(a.x-b.x,a.y-b.y)>1.2*Math.sqrt(ref/Math.PI))continue;
+      const u=shape({px:a.px.concat(b.px),edge:a.edge||b.edge},w),e=Math.abs(Math.log(u.l1/l1))+Math.abs(Math.log(u.l2/l2));if(u.area>.7*ref&&u.area<1.2*ref&&e<.4)pairs.push([e,a,b,u])}
+    pairs.sort((a,b)=>a[0]-b[0]);for(const[,a,b,u]of pairs)if(by.has(a.id)&&by.has(b.id)){by.delete(a.id);by.delete(b.id);by.set(a.id,{...u,id:a.id})}
+    // splitting big clumps is slow, and marks from them are never sure: when they are most of the doubt, say so and stop
+    if(brief){let all=0,un=0;for(const r of by.values()){const q=r.area/ref,k=Math.max(1,Math.min(60,Math.round(q)));all+=k;if(k>1&&!(Math.abs(q-k)<.22&&k<4))un+=k}if(un>=.35*all)return null}
     for(const r of by.values()){const q=r.area/ref,k=Math.min(60,Math.round(q));
       if(k<2){out.push({...r,sure:!(by.size<3&&r.area>.04*n)&&q>.68&&(r.edge||q<1.32&&r.fill>(key?.75:by.size>3?.88:.94))});continue}
       for(const px of split(r.px,w,k,l1,l2))out.push({...shape({px},w),sure:Math.abs(q-k)<.22&&k<4})}
@@ -357,20 +368,25 @@ function count(){
 }
 /* Privacy: only this blurred copy is ever drawn. It is averaged into coarse blocks, so small print cannot be recovered from the screen.
    Pills the app is sure of are put back sharp. Yellow marks, marks added by hand and anything with print-like strokes stay blurred. */
+let kept=null;
 function veil(){
-  const f=Math.min(1,1000/Math.max(src.width,src.height)),w=Math.max(8,src.width*f|0),h=Math.max(8,src.height*f|0),c=document.createElement('canvas'),g=c.getContext('2d',{willReadFrequently:true}),n=w*h,seen=new Set();
+  if(kept?.src!==src||kept.res!==res)kept={src,res,...coarse()};
+  const{w,h,f,c,im,t,W,H,cell,ok}=kept,seen=new Set(),s=safe.getContext('2d');safe.width=src.width;safe.height=src.height;s.imageSmoothingQuality='high';s.drawImage(t,0,0,W*cell/f,H*cell/f);
+  const sure=items.filter(p=>p.sure&&p.id>0);if(!ok||sure.length<=items.length*.7)return seen;
+  for(const p of sure)if(ok.has(p.id))seen.add(p.id);
+  const d=im.data,l=res.labels;for(let i=0;i<w*h;i++)d[i*4+3]=seen.has(l[i])?255:0;c.getContext('2d').putImageData(im,0,0);
+  const m=document.createElement('canvas');m.width=src.width;m.height=src.height;const mg=m.getContext('2d');mg.drawImage(c,0,0,m.width,m.height);mg.globalCompositeOperation='source-in';mg.drawImage(src,0,0);s.drawImage(m,0,0);m.width=m.height=0;
+  return seen;
+}
+function coarse(){
+  const f=Math.min(1,1000/Math.max(src.width,src.height)),w=Math.max(8,src.width*f|0),h=Math.max(8,src.height*f|0),c=document.createElement('canvas'),g=c.getContext('2d',{willReadFrequently:true}),n=w*h;
   c.width=w;c.height=h;g.imageSmoothingQuality='high';g.drawImage(src,0,0,w,h);const im=g.getImageData(0,0,w,h),d=im.data,R=res?Math.sqrt((res.ref||400)/Math.PI):35;
   const cell=Math.max(14,Math.min(40,R*.8)),W=((w-1)/cell|0)+1,H=((h-1)/cell|0)+1,sum=new Float64Array(W*H*4);
   for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=(y*w+x)*4,k=((y/cell|0)*W+(x/cell|0))*4;for(let q=0;q<3;q++)sum[k+q]+=d[i+q];sum[k+3]++}
   const t=document.createElement('canvas');t.width=W;t.height=H;const tg=t.getContext('2d'),ti=tg.createImageData(W,H);for(let k=0;k<sum.length;k+=4){for(let q=0;q<3;q++)ti.data[k+q]=sum[k+q]/sum[k+3];ti.data[k+3]=255}tg.putImageData(ti,0,0);
-  safe.width=src.width;safe.height=src.height;const s=safe.getContext('2d');s.imageSmoothingQuality='high';s.drawImage(t,0,0,W*cell/f,H*cell/f);
-  const sure=items.filter(p=>p.sure&&p.id>0);
-  if(!res||res.w!==w||res.h!==h||R<8||sure.length<=items.length*.7)return seen;
+  const out={w,h,f,c,im,t,W,H,cell,ok:null};if(!res||res.w!==w||res.h!==h||R<8)return out;
   const L=toLab(d,n)[0],B=blur(L,w,h,3),all={},ink={},l=res.labels;for(let i=0;i<n;i++)if(l[i]){all[l[i]]=(all[l[i]]||0)+1;if(L[i]<B[i]-8)ink[l[i]]=(ink[l[i]]||0)+1}
-  for(const p of sure)if((ink[p.id]||0)<.06*all[p.id])seen.add(p.id);
-  for(let i=0;i<n;i++)d[i*4+3]=seen.has(l[i])?255:0;g.putImageData(im,0,0);
-  const m=document.createElement('canvas');m.width=src.width;m.height=src.height;const mg=m.getContext('2d');mg.drawImage(c,0,0,m.width,m.height);mg.globalCompositeOperation='source-in';mg.drawImage(src,0,0);s.drawImage(m,0,0);m.width=m.height=0;
-  return seen;
+  out.ok=new Set(Object.keys(all).map(Number).filter(k=>(ink[k]||0)<.06*all[k]));return out;
 }
 function outline(){
   const seen=veil();if(!res)return;const{w,h,labels}=res;over.width=w;over.height=h;const g=over.getContext('2d'),im=g.createImageData(w,h),u=new Uint32Array(im.data.buffer),on=seen;
@@ -411,7 +427,7 @@ function draw(){
 function fit(){if(!src)return;const a={x:0,y:0,w:src.width,h:src.height},W=view.clientWidth,H=view.clientHeight,s=Math.min(W/a.w,H/a.h);V={s,x:(W-a.w*s)/2-a.x*s,y:(H-a.h*s)/2-a.y*s};$('zoom').hidden=true;draw()}
 function zoom(k,x=view.clientWidth/2,y=view.clientHeight/2){if(!src)return;const lo=Math.min(view.clientWidth/src.width,view.clientHeight/src.height)*.8,s=Math.max(lo,Math.min(8,V.s*k));k=s/V.s;V={s,x:x-(x-V.x)*k,y:y-(y-V.y)*k};$('zoom').hidden=false;draw()}
 let bare=false;function setPeek(on){bare=on;$('peek').setAttribute('aria-pressed',on);$('peek').textContent=on?'Blur photo':'Show photo';$('peek').disabled=!src;draw()}
-function setPick(on){pick=on;$('tPick').setAttribute('aria-pressed',on);$('tip').textContent=on?'Now tap the colour to count, such as the orange end of a capsule.':'Tap a mark to remove it. Tap a missed pill to add one. Pinch to zoom.'}
+function setPick(on){pick=on;$('tPick').setAttribute('aria-pressed',on);$('tip').textContent=on?'Now tap the colour to count, such as the orange end of a capsule.':'Tap to add or remove a mark. Pinch to zoom.'}
 function load(c){src=c;added=false;key=null;hist=[];res=null;items=[];setPick(false);$('empty').hidden=true;outline();setPeek(false);fit();count()}
 async function open(file){
   if(!file)return;const url=URL.createObjectURL(file);$('busy').hidden=false;
