@@ -69,6 +69,7 @@ ol button{border:0;color:var(--soft);padding:0 8px;font-weight:500}
     <p id="tip">Tap a mark to remove it. Tap a missed pill to add one. Pinch to zoom.</p>
     <button id="undo" disabled>Undo</button>
     <button id="tPick" aria-pressed="false">Count by colour</button>
+    <button id="peek" aria-pressed="false" disabled>Show photo</button>
   </div>
 </main>
 <aside>
@@ -84,7 +85,7 @@ ol button{border:0;color:var(--soft);padding:0 8px;font-weight:500}
     <ol id="list"></ol>
     <div id="sum" hidden><strong id="total"></strong><button id="clear">Start over</button></div>
   </section>
-  <p class="hint">Check that every pill has one mark. This is a counting aid, not a validated dispensing device. Photos stay on this device.</p>
+  <p class="hint">Check that every pill has one mark. This is a counting aid, not a validated dispensing device. Photos stay on this device, and everything except the counted pills is blurred until you tap Show photo. The original photo is not changed.</p>
 </aside>
 <script>
 {
@@ -335,7 +336,7 @@ function scene({n=28,kind='capsule',seed=5,W=1200,H=900,bg='#1b2f86',c1='#d8372c
 window.PillCounter={analyse,scene,detect,detectRound};
 
 /* ---------- App ---------- */
-const $=i=>document.getElementById(i),view=$('view'),ctx=view.getContext('2d'),work=document.createElement('canvas'),over=document.createElement('canvas');
+const $=i=>document.getElementById(i),view=$('view'),ctx=view.getContext('2d'),work=document.createElement('canvas'),over=document.createElement('canvas'),safe=document.createElement('canvas');
 let src=null,added=false,res=null,items=[],map={f:1,ox:0,oy:0},hist=[],V={s:1,x:0,y:0},pick=false,ptr=new Map(),moved=false,start=null;
 let key=null;let keep={tally:[],want:''};try{keep={...keep,...JSON.parse(sessionStorage.getItem('pill-counter')||'{}')}}catch{}
 const save=()=>{try{sessionStorage.setItem('pill-counter',JSON.stringify(keep))}catch{}};
@@ -354,8 +355,25 @@ function count(){
     }catch(e){res=null;items=[];console.error(e)}
     $('busy').hidden=true;outline();show()},30);
 }
+/* Privacy: only this blurred copy is ever drawn. It is averaged into coarse blocks, so small print cannot be recovered from the screen.
+   Pills the app is sure of are put back sharp. Yellow marks, marks added by hand and anything with print-like strokes stay blurred. */
+function veil(){
+  const f=Math.min(1,1000/Math.max(src.width,src.height)),w=Math.max(8,src.width*f|0),h=Math.max(8,src.height*f|0),c=document.createElement('canvas'),g=c.getContext('2d',{willReadFrequently:true}),n=w*h,seen=new Set();
+  c.width=w;c.height=h;g.imageSmoothingQuality='high';g.drawImage(src,0,0,w,h);const im=g.getImageData(0,0,w,h),d=im.data,R=res?Math.sqrt((res.ref||400)/Math.PI):35;
+  const cell=Math.max(14,Math.min(40,R*.8)),W=((w-1)/cell|0)+1,H=((h-1)/cell|0)+1,sum=new Float64Array(W*H*4);
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=(y*w+x)*4,k=((y/cell|0)*W+(x/cell|0))*4;for(let q=0;q<3;q++)sum[k+q]+=d[i+q];sum[k+3]++}
+  const t=document.createElement('canvas');t.width=W;t.height=H;const tg=t.getContext('2d'),ti=tg.createImageData(W,H);for(let k=0;k<sum.length;k+=4){for(let q=0;q<3;q++)ti.data[k+q]=sum[k+q]/sum[k+3];ti.data[k+3]=255}tg.putImageData(ti,0,0);
+  safe.width=src.width;safe.height=src.height;const s=safe.getContext('2d');s.imageSmoothingQuality='high';s.drawImage(t,0,0,W*cell/f,H*cell/f);
+  const sure=items.filter(p=>p.sure&&p.id>0);
+  if(!res||res.w!==w||res.h!==h||R<8||sure.length<=items.length*.7)return seen;
+  const L=toLab(d,n)[0],B=blur(L,w,h,3),all={},ink={},l=res.labels;for(let i=0;i<n;i++)if(l[i]){all[l[i]]=(all[l[i]]||0)+1;if(L[i]<B[i]-8)ink[l[i]]=(ink[l[i]]||0)+1}
+  for(const p of sure)if((ink[p.id]||0)<.06*all[p.id])seen.add(p.id);
+  for(let i=0;i<n;i++)d[i*4+3]=seen.has(l[i])?255:0;g.putImageData(im,0,0);
+  const m=document.createElement('canvas');m.width=src.width;m.height=src.height;const mg=m.getContext('2d');mg.drawImage(c,0,0,m.width,m.height);mg.globalCompositeOperation='source-in';mg.drawImage(src,0,0);s.drawImage(m,0,0);m.width=m.height=0;
+  return seen;
+}
 function outline(){
-  if(!res)return;const{w,h,labels}=res;over.width=w;over.height=h;const g=over.getContext('2d'),im=g.createImageData(w,h),u=new Uint32Array(im.data.buffer),on=new Set(items.map(p=>p.id));
+  const seen=veil();if(!res)return;const{w,h,labels}=res;over.width=w;over.height=h;const g=over.getContext('2d'),im=g.createImageData(w,h),u=new Uint32Array(im.data.buffer),on=seen;
   const L=i=>on.has(labels[i])?labels[i]:0;
   for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const i=y*w+x,l=labels[i];if(!l||!on.has(l))continue;if(L(i-1)!==l||L(i+1)!==l||L(i-w)!==l||L(i+w)!==l)u[i]=0xffffffff}
   g.putImageData(im,0,0);
@@ -368,8 +386,9 @@ function show(){
     if(!n)m.push(key?'That colour is too close to the surface. Tap Undo, then try a stronger colour.':'No pills found. Try a plain surface that contrasts with the pills.');
     else if(poor)m.push('Hard to read, so do not rely on this count. Spread the pills out and retake'+(res.key?'.':', or tap Count by colour.'));
     else{if(un)m.push('Check the '+(un===1?'yellow mark.':un+' yellow marks.'));if(res.low)m.push('The pills are close in colour to the surface, so some may be missed.')}
-    if(n&&res.round)m.push('Counted by round shape. Look for any tablet without a mark.');
+    if(n&&res.round)m.push('Counted by round shape.');
     if(n&&res.key)m.push('Counted by colour, one mark for each coloured end.')}
+  if(src&&res&&n&&!poor)m.push('Tap Show photo to look for any pill without a mark.');
   $('note').textContent=m.join(' ');$('note').className=poor?'bad':'';$('undo').disabled=!hist.length;$('add').disabled=!n||added;
   $('add').textContent=added?'Saved. Take the next photo':'Save and count another tray';goal();draw();
 }
@@ -382,7 +401,7 @@ function goal(){
 function draw(){
   const q=devicePixelRatio||1,W=view.clientWidth,H=view.clientHeight;if(view.width!==(W*q|0)||view.height!==(H*q|0)){view.width=W*q|0;view.height=H*q|0}
   ctx.setTransform(q,0,0,q,0,0);ctx.clearRect(0,0,W,H);if(!src)return;
-  ctx.imageSmoothingQuality='high';ctx.drawImage(src,V.x,V.y,src.width*V.s,src.height*V.s);
+  ctx.imageSmoothingQuality='high';ctx.drawImage(bare?src:safe,V.x,V.y,src.width*V.s,src.height*V.s);
   if(res)ctx.drawImage(over,V.x+map.ox*V.s,V.y+map.oy*V.s,res.w/map.f*V.s,res.h/map.f*V.s);
   ctx.textAlign='center';ctx.textBaseline='middle';
   items.forEach((p,i)=>{const x=V.x+p.x*V.s,y=V.y+p.y*V.s,r=Math.max(4,Math.min(14,p.r*V.s*.72));if(x<-20||y<-20||x>W+20||y>H+20)return;
@@ -391,8 +410,9 @@ function draw(){
 }
 function fit(){if(!src)return;const a={x:0,y:0,w:src.width,h:src.height},W=view.clientWidth,H=view.clientHeight,s=Math.min(W/a.w,H/a.h);V={s,x:(W-a.w*s)/2-a.x*s,y:(H-a.h*s)/2-a.y*s};$('zoom').hidden=true;draw()}
 function zoom(k,x=view.clientWidth/2,y=view.clientHeight/2){if(!src)return;const lo=Math.min(view.clientWidth/src.width,view.clientHeight/src.height)*.8,s=Math.max(lo,Math.min(8,V.s*k));k=s/V.s;V={s,x:x-(x-V.x)*k,y:y-(y-V.y)*k};$('zoom').hidden=false;draw()}
+let bare=false;function setPeek(on){bare=on;$('peek').setAttribute('aria-pressed',on);$('peek').textContent=on?'Blur photo':'Show photo';$('peek').disabled=!src;draw()}
 function setPick(on){pick=on;$('tPick').setAttribute('aria-pressed',on);$('tip').textContent=on?'Now tap the colour to count, such as the orange end of a capsule.':'Tap a mark to remove it. Tap a missed pill to add one. Pinch to zoom.'}
-function load(c){src=c;added=false;key=null;hist=[];res=null;items=[];setPick(false);$('empty').hidden=true;fit();count()}
+function load(c){src=c;added=false;key=null;hist=[];res=null;items=[];setPick(false);$('empty').hidden=true;outline();setPeek(false);fit();count()}
 async function open(file){
   if(!file)return;const url=URL.createObjectURL(file);$('busy').hidden=false;
   try{const im=new Image();im.src=url;await im.decode();const f=Math.min(1,2400/Math.max(im.naturalWidth,im.naturalHeight)),c=document.createElement('canvas');c.width=im.naturalWidth*f|0;c.height=im.naturalHeight*f|0;const g=c.getContext('2d');g.imageSmoothingQuality='high';g.drawImage(im,0,0,c.width,c.height);load(c)}
@@ -418,6 +438,7 @@ const up=e=>{if(!ptr.has(e.pointerId))return;ptr.delete(e.pointerId);
 view.addEventListener('pointerup',up);view.addEventListener('pointercancel',up);
 view.addEventListener('wheel',e=>{e.preventDefault();zoom(Math.exp(-e.deltaY*.0015),...at(e))},{passive:false});
 $('zf').onclick=fit;
+$('peek').onclick=()=>setPeek(!bare);
 $('tPick').onclick=()=>{if(src)setPick(!pick)};
 $('undo').onclick=()=>{const p=hist.pop();if(!p)return;job++;$('busy').hidden=true;({items,res,map}=p);last=p.o;key=last.key;outline();show()};
 for(const i of['cam','file'])$(i).addEventListener('change',e=>{open(e.target.files[0]);e.target.value=''});
