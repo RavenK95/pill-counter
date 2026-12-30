@@ -120,7 +120,9 @@ function solve(M,v){ // Gaussian elimination
   return x;
 }
 /* Distance of every pixel from a smoothly lit background surface */
+let backOf=null;
 function backdrop(lab,w,h,same){
+  if(backOf?.L===lab[0]&&backOf.same===same)return backOf.v;
   const [L,A,B]=lab,n=w*h,hist=new Map(),m=Math.round(Math.min(w,h)*.06);
   for(let y=0;y<h;y+=2)for(let x=0;x<w;x+=2){const i=y*w+x,k=(L[i]/7|0)*4096+((A[i]+128)/7|0)*64+((B[i]+128)/7|0);
     hist.set(k,(hist.get(k)||0)+(x<m||y<m||x>=w-m||y>=h-m?4:1))}
@@ -137,15 +139,15 @@ function backdrop(lab,w,h,same){
     for(let p=0;p<6;p++)M[p][p]+=cnt*(p?.002:0);
     co=V.map(v=>solve(M,v));sigma=Math.sqrt(se/cnt);lim=Math.max(7,Math.min(16,3*sigma));
   }
-  const D=new Float32Array(n),sh=new Uint8Array(n),K=new Float32Array(n);
+  const D=new Float32Array(n),sh=new Uint8Array(n),deep=new Float32Array(n),K=new Float32Array(n);
   const hyp=(a,b)=>Math.sqrt(a*a+b*b);
   for(let y=0;y<h;y++){const v=2*y/h-1,row=co.map(c=>[c[0]+c[2]*v+c[5]*v*v,c[1]+c[4]*v,c[3]]),[l,p,m]=row;for(let x=0;x<w;x++){const i=y*w+x,u=2*x/w-1,l0=l[0]+u*(l[1]+u*l[2]),a0=p[0]+u*(p[1]+u*p[2]),b0=m[0]+u*(m[1]+u*m[2]),dl=L[i]-l0,c=hyp(A[i]-a0,B[i]-b0),q=L[i]/Math.max(1,l0);
     sh[i]=dl<0&&q>.12&&hyp(A[i]-a0*q,B[i]-b0*q)<7?1:0; // darker with the same hue: looks like shadow
-    K[i]=sh[i]?hyp(dl*.12,c*.3):0;D[i]=Math.min(80,hyp(dl<0?dl*.5:dl,c))}}
+    deep[i]=sh[i]?-dl:0;K[i]=sh[i]?hyp(dl*.12,c*.3):0;D[i]=Math.min(80,hyp(dl<0?dl*.5:dl,c))}}
   const t=Math.max(5,sigma*2.2,Math.min(otsu(D)*.8,16));
   // drop shadow-like pixels unless they make up most of what stands out (then the pills are dark)
   if(same){let a=0,s=0;for(let i=0;i<n;i++)if(D[i]>t){if(sh[i])s++;else if(D[i]>1.5*t)a++}if(a>.5*s)for(let i=0;i<n;i++)if(sh[i])D[i]=K[i]}
-  return{D:blur(D,w,h,1),sigma,t};
+  const v={D:blur(D,w,h,1),deep,sigma,t};backOf={L:lab[0],same,v};return v;
 }
 function otsu(D){
   const H=new Float64Array(160);for(const v of D)H[Math.min(159,v*2|0)]++;
@@ -261,19 +263,51 @@ function detectRound(img,{size=100}={}){
   return{items:P.map((p,k)=>({id:k+1,x:p.x,y:p.y,area:Math.PI*p.r**2,sure:p.u>=.75,u:p.u})),labels,w,h,ref:Math.PI*best.r**2,ignored:0,low:false,key:null,round:true};
 }
 const doubt=r=>r.items.length?r.items.filter(p=>!p.sure).length/r.items.length:1;
-function analyse(img,o={}){
-  if(o.key||o.same===false)return detect(img,o);
-  const r=detect(img,{...o,brief:true}),d=r?doubt(r):1;if(!d)return r;
-  const q=detectRound(img,o),R=r&&Math.sqrt(r.ref/Math.PI);
-  // few doubts, such as a tablet split along its score line: only switch if round shapes account for every mark
-  if(q&&doubt(q)<Math.min(.3,d)&&(d>=.3||r.items.every(p=>q.items.some(t=>Math.hypot(t.x-p.x,t.y-p.y)<R*.75))))return q;
-  if(d<.3)return r;
-  const c=detect(img,{...o,key:"auto"});return c.items.length>2&&doubt(c)<.3?c:r||detect(img,o);
+const alike=(a,b)=>Math.abs(Math.log(a.l1/b.l1))+Math.abs(Math.log(a.l2/b.l2));
+function append(q,list){for(const r of list){const id=q.items.length+1;for(const i of r.px)q.labels[i]=id;q.items.push({id,x:r.x,y:r.y,area:r.area,sure:r.sure,l1:r.l1,l2:r.l2})}}
+/* Look again at what was left over: black pills resemble shadows and pale ones fade beside strong colours. Only shapes that match the pills already counted are added */
+function secondLook(img,q){
+  if(!q.items.length||q.key)return q;const{w,h}=q,n=w*h,b=backdrop(toLab(img.data,n),w,h,true),l1=q.l1||q.ref/4/Math.PI,l2=q.l2||l1,ref=4*Math.PI*Math.sqrt(l1*l2);if(ref<150)return q;
+  const near=blur(q.labels.map(l=>l?1:0),w,h,1);
+  for(const[D,t]of[[blur(b.deep,w,h,1),25],[blur(b.D,w,h,2),Math.max(3.5,b.t*.3)]]){
+    const m=new Uint8Array(n);for(let i=0;i<n;i++)m[i]=D[i]>t&&near[i]<.2?1:0;const c=components(m,w,h,1),px={};for(const r of c.list)if(!r.edge&&r.area>.6*ref&&r.area<1.35*ref)px[r.id]=[];
+    for(let i=0;i<n;i++)px[c.lab[i]]?.push(i);
+    const add=Object.values(px).map(p=>shape({px:p},w)).filter(r=>r.fill>.94&&alike(r,{l1,l2})<.4).map(r=>{let s=0;for(const i of r.px)s+=D[i];return{...r,sure:s/r.area>2*t}});append(q,add);for(const r of add)for(const i of r.px)near[i]=1}
+  return q;
 }
-function detect(img,{sens=50,size=100,same=true,key=null,brief=false}={}){
+function analyse(img,o={}){
+  if(o.key||o.same===false)return kinds(detect(img,o));
+  return kinds(secondLook(img,choose(img,o)));
+}
+function choose(img,o){
+  const r=detect(img,{...o,brief:true}),d=doubt(r);if(!d)return r;
+  const q=detectRound(img,o),f=d<.3?null:detect(img,{...o,brief:true,sens:62}); // a little more sensitive: joins capsules whose one half is close to the tray colour
+  if(f&&f.items.length>2&&doubt(f)<.1&&f.items.length>=(q?.items.length||0))return f;
+  if(q&&doubt(q)<.3){
+    const R=Math.sqrt(q.ref/Math.PI),inside=p=>q.items.some(t=>Math.hypot(t.x-p.x,t.y-p.y)<R*.95);
+    // few doubts, such as a tablet split along its score line: only switch if round shapes account for every mark
+    if(d<.3){if(doubt(q)<d&&r.items.every(inside))return q}
+    else{ // a second product that is not round: at least three clean shapes alike that no circle covers
+      const left=(r.singles||r.shapes.filter(p=>p.sure&&!p.edge&&p.fill>.93)).filter(p=>!inside(p)&&p.area>.3*q.ref&&p.area<5*q.ref);
+      const two=left.filter(p=>left.filter(s=>alike(s,p)<.35).length>2);if(two.length<3)return q;
+      const e=detect(img,{...o,brief:true,skip:blur(q.labels.map(l=>l?1:0),img.width,img.height,2)}); // count them properly with the round ones taken out
+      append(q,e.items.length>2&&doubt(e)<.3?e.shapes:two.map(p=>({...p,sure:true})));return q}
+  }
+  if(d<.3)return r;
+  const c=detect(img,{...o,key:"auto"});if(c.items.length>2&&doubt(c)<.3)return c;
+  return f.items.length>2&&doubt(f)<.3?f:r.partial?detect(img,o):r;
+}
+/* Round, long, or neither for sure. A short tablet standing on its edge is as long as the round ones are wide */
+function kinds(r){
+  const P=new Map();r.items.forEach(p=>{if(p.l1)P.set(p.id,p)});r.shapes?.forEach((s,k)=>{if(!P.has(k+1))P.set(k+1,s)});
+  const wide=[];for(const p of r.items){const s=P.get(p.id),a=s?Math.sqrt(s.l1/s.l2):r.round?1:0;p.kind=!a?'':a<1.17?'round':a>1.55?'long':'';p.len=s?s.l1:r.round?r.ref/4/Math.PI:0;if(p.kind==='round')wide.push(p.len)}
+  if(wide.length>r.items.length/2){const m=median(wide);for(const p of r.items)if(p.kind==='long'&&p.len<m*1.5)p.kind='round'}
+  return r;
+}
+function detect(img,{sens=50,size=100,same=true,key=null,brief=false,skip=null}={}){
   const w=img.width,h=img.height,n=w*h,lab0=toLab(img.data,n),cm=key?colourMap(lab0,n,key):backdrop(lab0,w,h,same);
   if(!cm)return{items:[],labels:new Int32Array(n),w,h,ref:0,ignored:0,low:false,key};
-  const{D,t:t0}=cm;
+  let{D,t:t0}=cm;if(skip){D=D.slice();for(let i=0;i<n;i++)if(skip[i]>.05)D[i]=0}
   const t=t0*2**((50-sens)/25);
   let mask=new Uint8Array(n),sm;for(let i=0;i<n;i++)mask[i]=D[i]>t?1:0;
   sm=blur(mask,w,h,2);for(let i=0;i<n;i++)mask[i]=sm[i]>.5?1:0;
@@ -312,13 +346,13 @@ function detect(img,{sens=50,size=100,same=true,key=null,brief=false}={}){
       const u=shape({px:a.px.concat(b.px),edge:a.edge||b.edge},w),e=Math.abs(Math.log(u.l1/l1))+Math.abs(Math.log(u.l2/l2));if(u.area>.7*ref&&u.area<1.2*ref&&e<.4)pairs.push([e,a,b,u])}
     pairs.sort((a,b)=>a[0]-b[0]);for(const[,a,b,u]of pairs)if(by.has(a.id)&&by.has(b.id)){by.delete(a.id);by.delete(b.id);by.set(a.id,{...u,id:a.id})}
     // splitting big clumps is slow, and marks from them are never sure: when they are most of the doubt, say so and stop
-    if(brief){let all=0,un=0;for(const r of by.values()){const q=r.area/ref,k=Math.max(1,Math.min(60,Math.round(q)));all+=k;if(k>1&&!(Math.abs(q-k)<.22&&k<4))un+=k}if(un>=.35*all)return null}
+    if(brief){let all=0,un=0;for(const r of by.values()){const q=r.area/ref,k=Math.max(1,Math.min(60,Math.round(q)));all+=k;if(k>1&&!(Math.abs(q-k)<.22&&k<4))un+=k}if(un>=.35*all)return{items:[],partial:true,singles:[...by.values()].filter(r=>!r.edge&&r.fill>.93&&r.area>.2*ref&&r.area<6*ref)}}
     for(const r of by.values()){const q=r.area/ref,k=Math.min(60,Math.round(q));
       if(k<2){out.push({...r,sure:!(by.size<3&&r.area>.04*n)&&q>.68&&(r.edge||q<1.32&&r.fill>(key?.75:by.size>3?.88:.94))});continue}
       for(const px of split(r.px,w,k,l1,l2))out.push({...shape({px},w),sure:Math.abs(q-k)<.22&&k<4})}
   }else for(const r of R){if(r.area<.1*ref){res.ignored++;continue}out.push({...r,sure:r.fill>.9})}
   out.sort((a,b)=>Math.round(a.y/Math.sqrt(ref))-Math.round(b.y/Math.sqrt(ref))||a.x-b.x);
-  let ds=0,dn=0;out.forEach((r,k)=>{for(const i of r.px){res.labels[i]=k+1;ds+=D[i];dn++}res.items.push({id:k+1,x:r.x,y:r.y,area:r.area,sure:r.sure})});
+  let ds=0,dn=0;out.forEach((r,k)=>{for(const i of r.px){res.labels[i]=k+1;ds+=D[i];dn++}res.items.push({id:k+1,x:r.x,y:r.y,area:r.area,sure:r.sure})});res.l1=l1;res.l2=l2;res.shapes=out;
   res.low=dn>0&&ds/dn<13;return res;
 }
 
@@ -361,8 +395,9 @@ function count(){
     try{const a={x:0,y:0,w:src.width,h:src.height},f=Math.min(1,1000/Math.max(a.w,a.h));
       work.width=Math.max(8,a.w*f|0);work.height=Math.max(8,a.h*f|0);const g=work.getContext('2d',{willReadFrequently:true});g.imageSmoothingQuality='high';
       g.drawImage(src,a.x,a.y,a.w,a.h,0,0,work.width,work.height);
-      last=opts();res=analyse(g.getImageData(0,0,work.width,work.height),last);map={f:work.width/a.w,ox:a.x,oy:a.y};
-      const r=Math.sqrt((res.ref||400)/Math.PI)/map.f;items=res.items.map(p=>({id:p.id,x:p.x/map.f+a.x,y:p.y/map.f+a.y,r,sure:p.sure}));
+      last=opts();const shot=g.getImageData(0,0,work.width,work.height);if(!shot.data.some((v,i)=>i%4===3&&v))throw Error('empty photo'); // phones short of memory return a blank picture
+      res=analyse(shot,last);map={f:work.width/a.w,ox:a.x,oy:a.y};
+      const r=Math.sqrt((res.ref||400)/Math.PI)/map.f;items=res.items.map(p=>({id:p.id,x:p.x/map.f+a.x,y:p.y/map.f+a.y,r,sure:p.sure,kind:p.kind}));
     }catch(e){res=null;items=[];console.error(e)}
     $('busy').hidden=true;outline();show()},30);
 }
@@ -394,14 +429,20 @@ function outline(){
   for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const i=y*w+x,l=labels[i];if(!l||!on.has(l))continue;if(L(i-1)!==l||L(i+1)!==l||L(i-w)!==l||L(i+w)!==l)u[i]=0xffffffff}
   g.putImageData(im,0,0);
 }
+function label(poor){
+  const n=items.length,s=n===1?'':'s',c=k=>items.filter(p=>p.kind===k).length,r=c('round'),l=c('long');
+  if(!n||poor)return'pill'+s;if(res?.key)return'capsule'+s;if(r===n)return'round tablet'+s;if(l===n)return'capsule'+s+' or long tablet'+s;return'pill'+s;
+}
 function show(){
   if(added&&keep.tally.at(-1)!==items.length){keep.tally[keep.tally.length-1]=items.length;return tally()} // a correction after saving updates the saved tray
-  const n=items.length,un=items.filter(p=>!p.sure).length,poor=src&&un>=Math.max(1,n*.3),m=[];
-  $('count').value=n;$('kind').textContent=!src?'No photo yet':n===1?'pill on this tray':'pills on this tray';if(src&&keep.tally.length>(added?1:0))$('kind').textContent+=', '+(keep.tally.reduce((a,b)=>a+b,0)+(added?0:n))+' in total';
+  const n=items.length,un=items.filter(p=>!p.sure).length,poor=src&&un>=Math.max(1,n*(res?.low?.05:.3)),m=[];
+  $('count').value=n;$('kind').textContent=!src?'No photo yet':label(poor)+' on this tray';if(src&&keep.tally.length>(added?1:0))$('kind').textContent+=', '+(keep.tally.reduce((a,b)=>a+b,0)+(added?0:n))+' in total';
+  if(src&&!res)m.push('The photo did not load properly. Please choose it again.');
   if(src&&res){
     if(!n)m.push(key?'That colour is too close to the surface. Tap Undo, then try a stronger colour.':'No pills found. Try a plain surface that contrasts with the pills.');
-    else if(poor)m.push('Hard to read, so do not rely on this count. Spread the pills out and retake'+(res.key?'.':', or tap Count by colour.'));
+    else if(poor)m.push(res.low?'The pills are too close in colour to the tray, so do not rely on this count. Try a darker or brighter surface.':'Hard to read, so do not rely on this count. Spread the pills out and retake'+(res.key?'.':', or tap Count by colour.'));
     else{if(un)m.push('Check the '+(un===1?'yellow mark.':un+' yellow marks.'));if(res.low)m.push('The pills are close in colour to the surface, so some may be missed.')}
+    {const r=items.filter(p=>p.kind==='round').length,l=items.filter(p=>p.kind==='long').length;if(!poor&&r&&l&&r+l===n)m.push(r+' round, '+l+' long.')}
     if(n&&res.round)m.push('Counted by round shape.');
     if(n&&res.key)m.push('Counted by colour, one mark for each coloured end.')}
   if(src&&res&&n&&!poor)m.push('Tap Show photo to look for any pill without a mark.');
@@ -428,7 +469,7 @@ function fit(){if(!src)return;const a={x:0,y:0,w:src.width,h:src.height},W=view.
 function zoom(k,x=view.clientWidth/2,y=view.clientHeight/2){if(!src)return;const lo=Math.min(view.clientWidth/src.width,view.clientHeight/src.height)*.8,s=Math.max(lo,Math.min(8,V.s*k));k=s/V.s;V={s,x:x-(x-V.x)*k,y:y-(y-V.y)*k};$('zoom').hidden=false;draw()}
 let bare=false;function setPeek(on){bare=on;$('peek').setAttribute('aria-pressed',on);$('peek').textContent=on?'Blur photo':'Show photo';$('peek').disabled=!src;draw()}
 function setPick(on){pick=on;$('tPick').setAttribute('aria-pressed',on);$('tip').textContent=on?'Now tap the colour to count, such as the orange end of a capsule.':'Tap to add or remove a mark. Pinch to zoom.'}
-function load(c){src=c;added=false;key=null;hist=[];res=null;items=[];setPick(false);$('empty').hidden=true;outline();setPeek(false);fit();count()}
+function load(c){if(src&&src!==c)src.width=src.height=0;kept=null;src=c;added=false;key=null;hist=[];res=null;items=[];setPick(false);$('empty').hidden=true;outline();setPeek(false);fit();count()}
 async function open(file){
   if(!file)return;const url=URL.createObjectURL(file);$('busy').hidden=false;
   try{const im=new Image();im.src=url;await im.decode();const f=Math.min(1,2400/Math.max(im.naturalWidth,im.naturalHeight)),c=document.createElement('canvas');c.width=im.naturalWidth*f|0;c.height=im.naturalHeight*f|0;const g=c.getContext('2d');g.imageSmoothingQuality='high';g.drawImage(im,0,0,c.width,c.height);load(c)}
