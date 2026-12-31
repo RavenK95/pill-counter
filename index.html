@@ -272,15 +272,16 @@ function detectRound(img,{size=100}={}){
   // heaps and oval pills give broken circles: refuse unless most outlines are nearly complete
   P=P.filter(alike);if(firm.length<4||firm.length<.7*P.length)return null;
   const beside=p=>median(firm.map(o=>[Math.hypot(o.x-p.x,o.y-p.y),o.v[0]]).sort((a,b)=>a[0]-b[0]).slice(0,5).map(o=>o[1]));
+  const usual=median(firm.map(facing));
   // same shade and no thin dark strokes inside: print has them, while stamped lettering and the shading of a domed tablet are gentle. A weak outline must also be near clear tablets and match them
-  P=P.filter(p=>p.u>=.85||firm.some(o=>Math.hypot(o.x-p.x,o.y-p.y)<best.r*6)&&Math.abs(p.v[0]-beside(p))<8&&Math.hypot(p.v[1]-mid[1],p.v[2]-mid[2])<4);
+  P=P.filter(p=>p.u>=.85||firm.some(o=>Math.hypot(o.x-p.x,o.y-p.y)<best.r*6)&&Math.abs(p.v[0]-beside(p))<8&&Math.hypot(p.v[1]-mid[1],p.v[2]-mid[2])<4&&(p.u>.64||facing(p)>usual*.65));
   // a circle fitted off-centre or in tinted light fails the checks above: try the other fits at such spots against the nearest clear tablets, and leave them for the user to check
   {const sure=P.slice(),free=p=>!P.some(o=>Math.hypot(o.x-p.x,o.y-p.y)<best.r*1.25);
     const spare=[...all,...centres(best.r*.8,best.s,.85),...centres(best.r*.85,best.s,.85)];
     for(const p of spare){if(!free(p))continue;const by=sure.map(o=>[Math.hypot(o.x-p.x,o.y-p.y),o.v]).sort((a,b)=>a[0]-b[0]).slice(0,5);if(by.length<3||by[0][0]>best.r*3.5)continue;
       let t=null;for(const q of spare)if(Math.hypot(q.x-p.x,q.y-p.y)<best.r*.6&&free(q)){if(!q.v)measure(q);if(!t||q.ink-q.u*.2<t.ink-t.u*.2)t=q}
       if(!t)continue;const m=[0,1,2].map(k=>median(by.map(o=>o[1][k])));
-      if(t.u>.65&&t.ink<.06&&t.sd<sd*2+4&&Math.abs(t.v[0]-m[0])<9&&Math.hypot(t.v[1]-m[1],t.v[2]-m[2])<4.5&&facing(t)>.6)P.push({...t,weak:true})}}
+      if(t.u>.7&&t.ink<.06&&t.sd<sd*2+4&&Math.abs(t.v[0]-m[0])<(t.u>.92?15:9)&&Math.hypot(t.v[1]-m[1],t.v[2]-m[2])<(t.u>.92?12:5)&&(t.u>.92||facing(t)>Math.min(.6,usual*.65)))P.push({...t,weak:true})}}
   // a tablet lying by itself has a complete outline; a broken one far from the rest is part of the tray
   P=P.filter(p=>p.u>=.93||P.some(o=>o!==p&&Math.hypot(o.x-p.x,o.y-p.y)<best.r*4));
   P.push(...tipped());
@@ -299,48 +300,85 @@ function detectRound(img,{size=100}={}){
       if(over>.35*c||!alike(p)||Math.abs(p.v[0]-beside(p))>10||Math.hypot(p.v[1]-mid[1],p.v[2]-mid[2])>5)continue;out.push({...p,tip:true})}
     return out;
   }
+  // how crisp the outlines are: about 1 when smoothing the photo further changes little, so it was blurred to begin with
+  const soft=blur(blur(lab[0],w,h,2),w,h,2),rate=[];for(const p of firm)for(let k=0;k<48;k+=3){let a=0,b=0;for(let q=-3;q<=3;q++){const X=Math.round(p.x+C[k]*(p.r+q)),Y=Math.round(p.y+S[k]*(p.r+q));if(X<1||Y<1||X>=w-1||Y>=h-1)continue;const i=Y*w+X,g=F=>Math.hypot(F[i+1]-F[i-1],F[i+w]-F[i-w]);a=Math.max(a,g(lab[0]));b=Math.max(b,g(soft))}if(b>1)rate.push(a/b)}
   P.sort((a,b)=>Math.round(a.y/best.r)-Math.round(b.y/best.r)||a.x-b.x);
   const labels=new Int32Array(n),near=new Float32Array(n).fill(1e9);
   P.forEach((p,k)=>{for(let y=Math.max(0,p.y-p.r|0);y<Math.min(h,p.y+p.r);y++)for(let x=Math.max(0,p.x-p.r|0);x<Math.min(w,p.x+p.r);x++){const a=x-p.x,b=y-p.y,d=p.tip?Math.hypot(a*p.t.c+b*p.t.s,(b*p.t.c-a*p.t.s)/p.t.q):Math.hypot(a,b),i=y*w+x;if(d<p.r&&d<near[i]){near[i]=d;labels[i]=k+1}}});
-  return{items:P.map((p,k)=>({id:k+1,x:p.x,y:p.y,area:Math.PI*p.r**2,sure:!p.tip&&!p.weak&&p.u>=.75,u:p.u})),labels,w,h,ref:Math.PI*best.r**2,ignored:0,low:false,key:null,round:true};
+  return{items:P.map((p,k)=>({id:k+1,x:p.x,y:p.y,area:Math.PI*p.r**2,sure:!p.tip&&!p.weak&&p.u>=.75&&Math.min(p.x,p.y,w-p.x,h-p.y)>p.r*.6,u:p.u})),labels,w,h,ref:Math.PI*best.r**2,ignored:0,low:false,key:null,round:true,crisp:rate.length?median(rate):9};
 }
 const doubt=r=>r.items.length?r.items.filter(p=>!p.sure).length/r.items.length:1;
 const alike=(a,b)=>Math.abs(Math.log(a.l1/b.l1))+Math.abs(Math.log(a.l2/b.l2));
 function append(q,list){for(const r of list){const id=q.items.length+1;for(const i of r.px)q.labels[i]=id;q.items.push({id,x:r.x,y:r.y,area:r.area,sure:r.sure,l1:r.l1,l2:r.l2})}}
 /* Look again at what was left over: black pills resemble shadows and pale ones fade beside strong colours. Only shapes that match the pills already counted are added */
+/* A score line can make each half of a tablet look like a small tablet. One clean round outline is one tablet, however many marks are in it; tablets that touch never make a round one */
+function scored(q,shapes,L){
+  const{w,h}=q,big=[],drop=new Set();
+  for(const r of shapes){if(r.edge||r.fill<.96||r.l1>1.35*r.l2||r.area<1.5*q.ref||r.area>9*q.ref)continue;const s=new Set(r.px),m=q.items.filter(p=>s.has(Math.round(p.y)*w+Math.round(p.x)));
+    if(m.length<2||m.length>4||edged(r,L,w,h,2)<.8)continue;const[a,...b]=m,gone=new Set(b);for(const p of m)drop.add(p.id);Object.assign(a,{x:r.x,y:r.y,area:r.area,l1:r.l1,l2:r.l2,sure:true});q.items=q.items.filter(p=>!gone.has(p));big.push([r,a.id])}
+  if(!big.length)return false;for(let i=0;i<q.labels.length;i++)if(drop.has(q.labels[i]))q.labels[i]=0;for(const[r,id]of big)for(const i of r.px)q.labels[i]=id;
+  const most=big.length>q.items.length*.4;if(most){for(const p of q.items)if(p.area<1.3*q.ref)p.sure=false;q.ref=median(big.map(([r])=>r.area));q.l1=median(big.map(([r])=>r.l1));q.l2=median(big.map(([r])=>r.l2))}
+  return most;
+}
 function secondLook(img,q){
-  if(!q.items.length||q.key)return q;const{w,h}=q,n=w*h,b=backdrop(toLab(img.data,n),w,h,true),l1=q.l1||q.ref/4/Math.PI,l2=q.l2||l1,ref=4*Math.PI*Math.sqrt(l1*l2);if(ref<150)return q;
+  if(!q.items.length||q.ref<150)return q;const{w,h}=q,n=w*h,e=detect(img,{outline:true,brief:true}),L=blur(toLab(img.data,n)[0],w,h,1);if(scored(q,e.shapes||e.singles||[],L)&&e.items.length>2&&doubt(e)<.3)return e;
+  const b=backdrop(toLab(img.data,n),w,h,true),l1=q.l1||q.ref/4/Math.PI,l2=q.l2||l1,ref=4*Math.PI*Math.sqrt(l1*l2);if(ref<150)return q;
   const near=blur(q.labels.map(l=>l?1:0),w,h,1);
-  for(const[D,t]of[[blur(b.deep,w,h,1),25],[blur(b.D,w,h,2),Math.max(3.5,b.t*.3)]]){
+  if(!q.key)for(const[D,t]of[[blur(b.deep,w,h,1),25],[blur(b.D,w,h,2),Math.max(3.5,b.t*.3)]]){
     const m=new Uint8Array(n);for(let i=0;i<n;i++)m[i]=D[i]>t&&near[i]<.2?1:0;const c=components(m,w,h,1),px={};for(const r of c.list)if(!r.edge&&r.area>.6*ref&&r.area<1.35*ref)px[r.id]=[];
     for(let i=0;i<n;i++)px[c.lab[i]]?.push(i);
     const add=Object.values(px).map(p=>shape({px:p},w)).filter(r=>r.fill>.94&&alike(r,{l1,l2})<.4).map(r=>{let s=0;for(const i of r.px)s+=D[i];return{...r,sure:s/r.area>2*t}});append(q,add);for(const r of add)for(const i of r.px)near[i]=1}
   // last, closed outlines nothing has counted: like the pills counted so far, or at least three alike. The user checks these.
-  const e=detect(img,{outline:true,brief:true}),L=blur(toLab(img.data,n)[0],w,h,1),left=[],known=[];
-  for(const r of e.shapes||e.singles||[]){let c=0;for(const i of r.px)if(q.labels[i])c++;if(c>.5*r.area){if(r.sure!==false)known.push(r)}else if(c<.15*r.area&&!r.edge&&r.area>.25*ref&&r.area<4*ref&&edged(r,L,w,h,2)>.8)left.push(r)}
-  const like=r=>known.filter(s=>alike(s,r)<.3).length>1,add=[],rest=[];
+  const left=[],known=[];
+  for(const r of e.shapes||e.singles||[]){let c=0;for(const i of r.px)if(q.labels[i])c++;if(c>.5*r.area){if(r.sure!==false||r.fill>.97)known.push(r)}else if(c<.15*r.area&&!r.edge&&r.area>.25*ref&&r.area<4*ref&&edged(r,L,w,h,2)>.8)left.push(r)}
+  // an outline only partly counted: the uncounted part may be a pill touching a counted one
+  const part=[];if(l1<1.3*l2)for(const r of e.shapes||[]){let c=0;const free=[];for(const i of r.px){if(q.labels[i])c++;if(near[i]<.01)free.push(i)}
+    if(c>.15*r.area&&c<.8*r.area&&!r.edge&&free.length>.45*ref&&free.length<1.5*ref&&edged(r,L,w,h,2)>.8){const s=shape({px:free},w);if(s.fill>.88&&s.l1<6*s.l2)part.push(s)}}
+  // pills of a second kind already counted, made as much bigger as outlines run for the first kind
+  const grow=known.length?Math.max(0,Math.sqrt(median(known.map(r=>r.area))/Math.PI)-Math.sqrt(ref/Math.PI)):0,wider=v=>(Math.sqrt(v)+grow/2)**2;
+  const counted=q.round?q.items.filter(p=>p.l1).slice(0,3).map(p=>{const a=wider(p.l1),b=wider(p.l2);return{l1:a,l2:b,area:p.area*Math.sqrt(a*b/p.l1/p.l2)}}):[];
+  const like=r=>known.filter(s=>alike(s,r)<.3).length>1||counted.some(s=>alike(s,r)<.3),add=[],rest=[];
   // pieces that touch may be cut in the wrong places: divide the whole patch into pills of a kind already counted, if that fits
-  const own=new Map();left.forEach((r,k)=>{r.g=k;for(const i of r.px)own.set(i,r)});
-  for(const r of left)for(const i of r.px)for(const j of[i+1,i+w]){const o=own.get(j);if(o&&o.g!==r.g){const g=o.g;for(const s of left)if(s.g===g)s.g=r.g}}
+  const own=new Map();left.forEach((r,k)=>{r.g=k;if(!like(r)||r.fill<.97)for(const i of r.px)own.set(i,r)});
+  for(const r of left)if(own.has(r.px[0]))for(const i of r.px)for(const j of[i+1,i+w]){const o=own.get(j);if(o&&o.g!==r.g){const g=o.g;for(const s of left)if(s.g===g)s.g=r.g}}
   for(const g of new Set(left.map(r=>r.g))){const set=left.filter(r=>r.g===g);let done=false;
-    if(set.length>1&&!set.every(like)){const px=set.flatMap(r=>r.px);for(const s of known.filter(like)){const k=Math.round(px.length/s.area);if(k<1||k>6||Math.abs(px.length/s.area-k)>.14*k)continue;const cut=split(px,w,k,s.l1,s.l2).map(p=>shape({px:p},w));if(cut.every(c=>alike(c,s)<.35)){add.push(...cut);done=true;break}}}
+    if(set.length>1&&!set.every(like)){const px=set.flatMap(r=>r.px);for(const s of[...known.filter(like),...counted]){const k=Math.round(px.length/s.area);if(k<1||k>6||Math.abs(px.length/s.area-k)>.14*k)continue;const cut=split(px,w,k,s.l1,s.l2).map(p=>shape({px:p},w));if(cut.every(c=>alike(c,s)<.5)){add.push(...cut);done=true;break}}}
     if(!done)rest.push(...set)}
-  add.push(...rest.filter(r=>like(r)?r.fill>.9:r.fill>.93&&(rest.filter(s=>alike(s,r)<.35).length>2||!q.round&&r.fill>.97&&r.area>.3*ref&&r.area<2.5*ref&&edged(r,L,w,h,3)>.97)));
-  append(q,add.map(r=>({...r,sure:false})));
+  add.push(...rest.filter(r=>like(r)?r.fill>.86:r.fill>.93&&(rest.filter(s=>alike(s,r)<.35).length>2||!q.round&&r.fill>.97&&r.area>.3*ref&&r.area<2.5*ref&&edged(r,L,w,h,3)>.97||r.fill>.97&&r.l1>3*r.l2&&r.area>1.2*ref&&r.area<3.5*ref&&edged(r,L,w,h,2)>.97)));
+  append(q,[...add,...part].map(r=>({...r,sure:false})));
   // one clean outline over several doubtful marks is one pill
-  for(const r of known){if(r.fill<.95||!like(r))continue;const in_=new Map();for(const i of r.px){const l=q.labels[i];if(l)in_.set(l,(in_.get(l)||0)+1)}
-    const m=q.items.filter(p=>in_.get(p.id)>.6*p.area);if(m.length<2||m.some(p=>p.sure))continue;
+  for(const r of e.shapes||e.singles||[]){
+    const long=!r.edge&&r.fill>.955&&r.l1>3*r.l2&&r.l1<16*r.l2&&edged(r,L,w,h,2)>.8; // two round pills side by side never look like this
+    if(!long&&(r.sure===false||r.fill<.95||!like(r)))continue;const in_=new Map();for(const i of r.px){const l=q.labels[i];if(l)in_.set(l,(in_.get(l)||0)+1)}
+    const all=long?new Set(r.px):null,m=q.items.filter(p=>in_.get(p.id)>.6*p.area||all?.has(Math.round(p.y)*w+Math.round(p.x)));if(!m.length||(long?m.length<2&&m[0].area>.72*r.area:m.length<2||m.some(p=>p.sure)))continue;
+    const A=m.map(p=>p.area);if(long&&m.length>1&&Math.min(...A)>.82*Math.max(...A)&&A.reduce((x,y)=>x+y)>.95*r.area)continue;
+    if(long&&m.length>1){ // whole pills that touch stay separate
+      const s=m.map(p=>shape({px:r.px.filter(i=>q.labels[i]===p.id)},w)),z=s.map(t=>t.area);if(s.every(t=>alike(t,{l1,l2})<.3)||s.every(t=>t.l1<1.2*t.l2)&&Math.min(...z)>.82*Math.max(...z))continue}
     const[a,...b]=m,gone=new Set(b);for(const i of r.px)q.labels[i]=a.id;Object.assign(a,{x:r.x,y:r.y,area:r.area,l1:r.l1,l2:r.l2});q.items=q.items.filter(p=>!gone.has(p))}
   return q;
 }
+/* The two ends of a two-colour capsule can be found as two pills. Ends differ in colour, are equally wide, a little longer than wide, and lie in one line with next to no gap */
+function halves(img,q){
+  if(q.key||q.items.length<2)return q;const{w,h}=q,lab=toLab(img.data,w*h),seg=gather(q.labels,w,h),P=[];
+  for(const p of q.items){const s=seg.get(p.id);if(!s||s.l1<1.15*s.l2||s.l1>4*s.l2||q.l1>2.5*q.l2&&s.area>.7*q.ref)continue; // the last: already a whole long pill
+    let a=0,b=0,c=0,A=0,B=0,L=0;for(const i of s.px){const x=i%w-s.x,y=(i/w|0)-s.y;a+=x*x;b+=x*y;c+=y*y;L+=lab[0][i];A+=lab[1][i];B+=lab[2][i]}
+    P.push({p,s,th:.5*Math.atan2(2*b,a-c),v:[L/s.area,A/s.area,B/s.area],len:2*Math.sqrt(s.l1),wid:2*Math.sqrt(s.l2)})}
+  const turn=(a,b)=>{const d=Math.abs(a-b)%Math.PI;return Math.min(d,Math.PI-d)},pairs=[];
+  for(let i=0;i<P.length;i++)for(let j=i+1;j<P.length;j++){const a=P[i],b=P[j],dx=b.s.x-a.s.x,dy=b.s.y-a.s.y,d=Math.hypot(dx,dy),W=(a.wid+b.wid)/2,th=Math.atan2(dy,dx);
+    if(d>a.len+b.len+W*.35||Math.abs(a.wid-b.wid)>.25*W||Math.max(turn(a.th,th),turn(b.th,th))>.3)continue;
+    const c=Math.hypot(a.v[1]-b.v[1],a.v[2]-b.v[2]),l=Math.abs(a.v[0]-b.v[0]);if(c<12&&l<18)continue;
+    const u=shape({px:a.s.px.concat(b.s.px)},w);if(u.l1>4*u.l2&&u.l1<16*u.l2&&u.fill>.88)pairs.push([Math.abs(a.wid-b.wid)/W+turn(a.th,b.th)+d/(a.len+b.len),a,b,u])}
+  const gone=new Set();for(const[,a,b,u]of pairs.sort((x,y)=>x[0]-y[0])){if(gone.has(a.p)||gone.has(b.p)||a.done||b.done)continue;a.done=b.done=true;gone.add(b.p);for(const i of b.s.px)q.labels[i]=a.p.id;Object.assign(a.p,{x:u.x,y:u.y,area:u.area,l1:u.l1,l2:u.l2,sure:a.p.sure&&b.p.sure})}
+  q.items=q.items.filter(p=>!gone.has(p));return q;
+}
 function analyse(img,o={}){
   if(o.key||o.same===false)return kinds(detect(img,o));
-  return kinds(secondLook(img,settle(img,choose(img,o),o)));
+  return kinds(halves(img,secondLook(img,settle(img,choose(img,o),o))));
 }
 /* Pills close to the tray colour, or a doubtful count: compare with a count by outline */
 function settle(img,r,o){
-  if(!r.low&&doubt(r)<.3)return r;const{width:w,height:h}=img,L=blur(toLab(img.data,w*h)[0],w,h,1),e=detect(img,{...o,outline:true,brief:true});
-  if(e.items.length>2&&doubt(e)<.15&&e.shapes.filter(p=>edged(p,L,w,h,2.5)>.7).length>.8*e.items.length&&(doubt(r)>=.1||e.items.length>=r.items.length))return e;
+  if(!r.low&&!r.key&&doubt(r)<.3)return r;const{width:w,height:h}=img,L=blur(toLab(img.data,w*h)[0],w,h,1),e=detect(img,{...o,outline:true,brief:true});
+  if(e.items.length>2&&doubt(e)<.15&&e.shapes.filter(p=>edged(p,L,w,h,2.5)>.7).length>.8*e.items.length&&(r.key?e.items.length>r.items.length:doubt(r)>=.1||e.items.length>=r.items.length))return e;
   // marks all over a surface that looks like the pills, with no outlines to back them up, are scratches and reflections
   if(r.low&&(doubt(r)>=.3||r.shapes&&median(r.shapes.map(p=>edged(p,L,w,h,1.5)))<.5))return{...r,items:[],shapes:[],labels:new Int32Array(w*h)};
   return r;
@@ -419,9 +457,14 @@ function detect(img,{sens=50,size=100,same=true,key=null,brief=false,skip=null,o
     for(let i=0;i<bits.length;i++)for(let j=i+1;j<bits.length;j++){const a=bits[i],b=bits[j];if(Math.hypot(a.x-b.x,a.y-b.y)>1.2*Math.sqrt(ref/Math.PI))continue;
       const u=shape({px:a.px.concat(b.px),edge:a.edge||b.edge},w),e=Math.abs(Math.log(u.l1/l1))+Math.abs(Math.log(u.l2/l2));if(u.area>.7*ref&&u.area<1.2*ref&&e<.4)pairs.push([e,a,b,u])}
     pairs.sort((a,b)=>a[0]-b[0]);for(const[,a,b,u]of pairs)if(by.has(a.id)&&by.has(b.id)){by.delete(a.id);by.delete(b.id);by.set(a.id,{...u,id:a.id})}
+    // a second kind of pill on the tray: at least three clean shapes alike. Long ones among round ones, or small round ones among long ones. Round pills that touch never make such a clean long shape
+    const tidy=[...by.values()].filter(r=>!r.edge&&r.fill>.96&&r.area>.25*ref&&r.area<3.4*ref),other=new Set(tidy.filter(r=>(l1<1.3*l2?r.l1>3*r.l2&&r.l1<16*r.l2&&r.area>1.15*ref:r.l1<1.3*r.l2&&r.area<.95*ref)&&tidy.filter(s=>alike(s,r)<.3).length>2).map(r=>r.id));
     // splitting big clumps is slow, and marks from them are never sure: when they are most of the doubt, say so and stop
-    if(brief){let all=0,un=0;for(const r of by.values()){const q=r.area/ref,k=Math.max(1,Math.min(60,Math.round(q)));all+=k;if(k>1&&!(Math.abs(q-k)<.22&&k<4))un+=k}if(un>=.35*all)return{items:[],partial:true,singles:[...by.values()].filter(r=>!r.edge&&r.fill>.93&&r.area>.2*ref&&r.area<6*ref)}}
-    for(const r of by.values()){const q=r.area/ref,k=Math.min(60,Math.round(q));
+    if(brief){let all=0,un=0;for(const r of by.values()){if(other.has(r.id)){all++;continue}const q=r.area/ref,k=Math.max(1,Math.min(60,Math.round(q)));all+=k;if(k>1&&!(Math.abs(q-k)<.22&&k<4))un+=k}if(un>=.35*all)return{items:[],partial:true,singles:[...by.values()].filter(r=>!r.edge&&r.fill>.93&&r.area>.2*ref&&r.area<6*ref)}}
+    for(const r of by.values()){if(other.has(r.id)){out.push({...r,sure:true});continue}const q=r.area/ref,k=Math.min(60,Math.round(q));
+      if(k<2&&q>1.18&&r.fill<.94&&!r.edge&&l1<1.3*l2){ // a tablet standing on its edge against a flat one: take the flat one away and see if a pill-like piece is left
+        let c=r.px[0];for(const i of r.px)if(E[i]>E[c])c=i;const cx=c%w,cy=c/w|0,rr=ref/Math.PI*1.12,flat=[],rest=[];for(const i of r.px)((i%w-cx)**2+((i/w|0)-cy)**2<rr?flat:rest).push(i);
+        if(rest.length>.2*ref&&flat.length>.8*ref){const s=shape({px:rest},w);if(s.fill>.8){out.push({...shape({px:flat},w),sure:true},{...s,sure:false});continue}}}
       if(k<2){out.push({...r,sure:!(by.size<3&&r.area>.04*n)&&q>.68&&(r.edge||q<1.32&&r.fill>(key?.75:by.size>3?.88:.94))});continue}
       for(const px of split(r.px,w,k,l1,l2))out.push({...shape({px},w),sure:Math.abs(q-k)<.22&&k<4})}
   }else for(const r of R){if(r.area<.1*ref){res.ignored++;continue}out.push({...r,sure:r.fill>.9})}
@@ -509,11 +552,12 @@ function label(poor){
 }
 function show(){
   if(added&&keep.tally.at(-1)!==items.length){keep.tally[keep.tally.length-1]=items.length;return tally()} // a correction after saving updates the saved tray
-  const n=items.length,un=items.filter(p=>!p.sure).length,poor=src&&un>=Math.max(1,n*(res?.low?.05:.3)),m=[];
+  const n=items.length,un=items.filter(p=>!p.sure).length,soft=src&&n&&res?.crisp<1.48,poor=soft||src&&un>=Math.max(1,n*(res?.low?.05:.3)),m=[];
   $('count').value=n;$('kind').textContent=!src?'No photo yet':label(poor)+' on this tray';if(src&&keep.tally.length>(added?1:0))$('kind').textContent+=', '+(keep.tally.reduce((a,b)=>a+b,0)+(added?0:n))+' in total';
   if(src&&!res)m.push('The photo did not load properly. Please choose it again.');
   if(src&&res){
     if(!n)m.push(key?'That colour is too close to the surface. Tap Undo, then try a stronger colour.':'No pills found. Try a plain surface that contrasts with the pills.');
+    else if(soft)m.push('The photo is blurry, so do not rely on this count. Hold the phone still, tap the pills to focus, and take it again.');
     else if(poor)m.push(res.low?'The pills are too close in colour to the tray, so do not rely on this count. Try a darker or brighter surface.':'Hard to read, so do not rely on this count. Spread the pills out and retake'+(res.key?'.':', or tap Count by colour.'));
     else{if(un)m.push('Check the '+(un===1?'yellow mark.':un+' yellow marks.'));if(res.low)m.push('The pills are close in colour to the surface, so some may be missed.')}
     {const r=items.filter(p=>p.kind==='round').length,l=items.filter(p=>p.kind==='long').length;if(!poor&&r&&l&&r+l===n)m.push(r+' round, '+l+' long.')}
