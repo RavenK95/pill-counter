@@ -85,6 +85,7 @@ ol button{border:0;color:var(--soft);padding:0 8px;font-weight:500}
     <ol id="list"></ol>
     <div id="sum" hidden><strong id="total"></strong><button id="clear">Start over</button></div>
   </section>
+  <p class="hint"><b>Loose pills only, in one layer, on the counting tray or a plain surface.</b> Blister packs, pill boxes, heaps and patterned cloth give wrong counts, sometimes without a warning.</p>
   <p class="hint">Check that every pill has one mark. This is a counting aid, not a validated dispensing device. Photos stay on this device, and everything except the counted pills is blurred until you tap Show photo. The original photo is not changed.</p>
 </aside>
 <script>
@@ -780,7 +781,7 @@ function show(){
   $('count').value=n;$('kind').textContent=!src?'No photo yet':label(poor)+' on this tray';if(src&&keep.tally.length>(added?1:0))$('kind').textContent+=', '+(keep.tally.reduce((a,b)=>a+b,0)+(added?0:n))+' in total';
   if(src&&!res)m.push('The photo did not load properly. Please choose it again.');
   if(src&&res){
-    if(!n)m.push(key?'That colour is too close to the surface. Tap Undo, then try a stronger colour.':'No pills found. Try a plain surface that contrasts with the pills.');
+    if(!n)m.push(key?'That colour is too close to the surface. Tap Undo, then try a stronger colour.':'No pills found. Use loose pills on the tray or a plain surface that contrasts with them.');
     else if(soft)m.push('The photo is blurry, so do not rely on this count. Hold the phone still, tap the pills to focus, and take it again.');
     else if(poor)m.push(res.low?'The pills are too close in colour to the tray, so do not rely on this count. Try a darker or brighter surface.':'Hard to read, so do not rely on this count. Spread the pills out and retake'+(res.key?'.':', or tap Count by colour.'));
     else{if(un)m.push('Check the '+(un===1?'yellow mark.':un+' yellow marks.'));if(open_)m.push((open_===1?'A dashed ring shows a spot':'Dashed rings show '+open_+' spots')+' that may be an uncounted pill. Tap to add it if it is one.');if(res.low)m.push('The pills are close in colour to the surface, so some may be missed.')}
