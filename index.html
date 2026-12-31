@@ -309,25 +309,49 @@ function detectRound(img,{size=100}={}){
 }
 /* The counting tray in a wider photo: the largest smooth surface, squared off to its outer corners. Returns null when the surface fills the photo */
 function findTray(lab,w,h){
-  const f=2,W=w/f|0,H=h/f|0,N=W*H,S=lab.map(c=>{const o=new Float32Array(N);for(let y=0;y<H;y++)for(let x=0;x<W;x++){const i=y*f*w+x*f;o[y*W+x]=(c[i]+c[i+1]+c[i+w]+c[i+w+1])/4}return blur(o,W,H,1)}),e=new Uint8Array(N);
-  for(let y=1;y<H-1;y++)for(let x=1;x<W-1;x++){const i=y*W+x;let s=0;for(const c of S)s+=(c[i+1]-c[i-1])**2+(c[i+W]-c[i-W])**2;e[i]=s<30?1:0}
+  const f=2,W=w/f|0,H=h/f|0,N=W*H,S=lab.map(c=>{const o=new Float32Array(N);for(let y=0;y<H;y++)for(let x=0;x<W;x++){const i=y*f*w+x*f;o[y*W+x]=(c[i]+c[i+1]+c[i+w]+c[i+w+1])/4}return blur(o,W,H,1)}),e=new Uint8Array(N),gx=new Float32Array(N),gy=new Float32Array(N),gz=new Float32Array(N);
+  for(let y=1;y<H-1;y++)for(let x=1;x<W-1;x++){const i=y*W+x;let s=0;for(const c of S){const a=c[i+1]-c[i-1],b=c[i+W]-c[i-W];s+=a*a+b*b;gx[i]+=a*a;gy[i]+=b*b;gz[i]+=2*a*b}e[i]=s<30?1:0}
   const E=edt(e,W,H);for(let i=0;i<N;i++)e[i]=E[i]>3?1:0;
-  const c=components(e,W,H,1),b=c.list.reduce((a,r)=>r.area>a.area?r:a,{area:0});if(b.area<N*.08)return null;
-  const P=[];for(let y=0;y<H;y++){let l=-1,r=0;for(let x=0;x<W;x++)if(c.lab[y*W+x]===b.id){if(l<0)l=x;r=x}if(l>=0)P.push([l,y],[r,y])}
-  P.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);const turn=(o,a,b)=>(a[0]-o[0])*(b[1]-o[1])-(a[1]-o[1])*(b[0]-o[0]),half=p=>{const s=[];for(const q of p){while(s.length>1&&turn(s[s.length-2],s[s.length-1],q)<=0)s.pop();s.push(q)}s.pop();return s};
-  const hull=[...half(P),...half(P.slice().reverse())].map(p=>[p[0]*f,p[1]*f]);
+  const c=components(e,W,H,1);
+  const b0=c.list.reduce((a,r)=>r.area>a.area?r:a,{area:0});if(b0.area<N*.03)return null;
+  const turn=(o,a,b)=>(a[0]-o[0])*(b[1]-o[1])-(a[1]-o[1])*(b[0]-o[0]),half=p=>{const s=[];for(const q of p){while(s.length>1&&turn(s[s.length-2],s[s.length-1],q)<=0)s.pop();s.push(q)}s.pop();return s},round=P=>{P.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);return[...half(P),...half(P.slice().reverse())]};
+  // outer points and mean colour of every smooth patch that is not tiny
+  const big=c.list.filter(r=>r.area>N*.0012).sort((p,q)=>q.area-p.area).slice(0,60),of={};for(const r of big)of[r.id]={id:r.id,area:r.area,P:[],m:[0,0,0]};
+  for(let y=0;y<H;y++){let was=0;for(let x=0;x<=W;x++){const l=x<W?c.lab[y*W+x]:0;if(l!==was){if(of[was])of[was].P.push([x-1,y]);if(of[l])of[l].P.push([x,y])}was=l;if(of[l])for(let k=0;k<3;k++)of[l].m[k]+=S[k][y*W+x]}}
+  for(const r of Object.values(of))r.m=r.m.map(v=>v/r.area);
+  // the best single straight edge along a side: share of the whole side, and of one stretch of it
+  const line=(e,s0,s1)=>{const m=Math.floor(e.l/2),on=new Uint8Array(m*13);
+    for(let j=0;j<m;j++)for(let k=0;k<13;k++){const s=j*2,d=k-10,x=Math.round(e.a[0]+e.u[0]*s-e.u[1]*d),y=Math.round(e.a[1]+e.u[1]*s+e.u[0]*d);if(x<1||y<1||x>=W-1||y>=H-1)continue;const i=y*W+x,t=gx[i]+gy[i];if(t>40&&e.u[1]**2*gx[i]+e.u[0]**2*gy[i]-e.u[0]*e.u[1]*gz[i]>.85*t)on[j*13+k]=1}
+    let all=0,here=0;const j0=s0/2|0,j1=Math.min(m,Math.ceil(s1/2));for(let p=0;p<13;p++)for(let q=0;q<13;q++){let a=0,b=0;for(let j=0;j<m;j++)if(on[j*13+Math.round(p+(q-p)*j/m)]){a++;if(j>=j0&&j<j1)b++}all=Math.max(all,a/m);here=Math.max(here,b/(j1-j0))}return[all,here,j1-j0]};
+  // pills and print can cut the surface into pieces. A piece belongs to the tray unless a straight rim lies between
+  const mine=new Set([b0.id]),first=of[b0.id];let P=first.P.slice(),outer=round(P.slice());
+  for(let go=true;go;){go=false;for(const r of big){const o=of[r.id];if(mine.has(o.id)||Math.hypot(o.m[1]-first.m[1],o.m[2]-first.m[2])>7||Math.abs(o.m[0]-first.m[0])>42)continue;
+      let ok=true;for(const e of sides(outer,W,H)){const at=p=>{const x=p[0]-e.a[0],y=p[1]-e.a[1];return[x*e.u[0]+y*e.u[1],-x*e.u[1]+y*e.u[0]]},q=o.P.map(at),far=q.filter(p=>p[1]<0).length;if(far<q.length*.3)continue;
+        let s0=1e9,s1=-1e9,gap=-1e9;for(const p of q){s0=Math.min(s0,p[0]);s1=Math.max(s1,p[0]);gap=Math.max(gap,p[1])}if(gap<-Math.max(W,H)*.1){ok=false;break}
+        // the rim shows as an edge that keeps to this side, level with the piece or all along
+        s0=Math.max(0,Math.min(e.l-24,s0));s1=Math.min(e.l,Math.max(s0+24,s1));const[all,here,wide]=line(e,s0,s1);
+        if(all>.5||here>.7&&wide>25){ok=false;break}}
+      if(ok){mine.add(o.id);P=P.concat(o.P);outer=round(P.slice());go=true}}}
+  // a row of pills can fence off a corner: two long sides that head for the same point meet there
+  {const L=Math.max(W,H),far=sides(outer,W,H).filter(e=>e.l>L*.22),X=[];far.forEach((e,k)=>{const o=far[(k+1)%far.length];if(o===e)return;const d=e.u[0]*o.u[1]-e.u[1]*o.u[0];if(Math.abs(d)<.35)return;const x=o.a[0]-e.a[0],y=o.a[1]-e.a[1],p=(x*o.u[1]-y*o.u[0])/d,q=(x*e.u[1]-y*e.u[0])/d;
+      if(p>e.l&&q<0&&p-e.l<L*.27&&-q<L*.27){const c=[e.a[0]+e.u[0]*p,e.a[1]+e.u[1]*p];if(c[0]>=0&&c[1]>=0&&c[0]<W&&c[1]<H)X.push(c)}});if(X.length)outer=round(outer.concat(X))}
+  let sum=0;for(const id of mine)sum+=of[id].area;if(sum<N*.08)return null;
+  const hull=outer.map(p=>[p[0]*f,p[1]*f]);
   // distance inside (+) or outside (-) the hull
   const D=new Float32Array(w*h).fill(1e9);let area=0;
   hull.forEach((p,k)=>{const q=hull[(k+1)%hull.length],l=Math.hypot(q[0]-p[0],q[1]-p[1])||1,a=-(q[1]-p[1])/l,b=(q[0]-p[0])/l;for(let y=0,i=0;y<h;y++)for(let x=0;x<w;x++,i++){const d=a*(x-p[0])+b*(y-p[1]);if(d<D[i])D[i]=d}});
   for(let i=0;i<w*h;i++)if(D[i]>0)area++;
-  const floor=new Uint8Array(w*h);for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(c.lab[Math.min(H-1,y/f|0)*W+Math.min(W-1,x/f|0)]===b.id)floor[y*w+x]=1;
+  const floor=new Uint8Array(w*h);for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(mine.has(c.lab[Math.min(H-1,y/f|0)*W+Math.min(W-1,x/f|0)]))floor[y*w+x]=1;
   return{hull,D,floor,part:area/w/h};
 }
 /* Local tray colour under every pixel, from the bare tray around it */
-function under(lab,floor,w,h){
-  const n=w*h,R=[8,20,50,120],bg=lab.map(()=>new Float32Array(n)),done=new Uint8Array(n),m=Float32Array.from(floor);
-  for(const r of R){const c=blur(m,w,h,r),v=lab.map(ch=>{const t=new Float32Array(n);for(let i=0;i<n;i++)t[i]=ch[i]*m[i];return blur(t,w,h,r)});for(let i=0;i<n;i++)if(!done[i]&&c[i]>(r===120?.001:.12)){for(let k=0;k<3;k++)bg[k][i]=v[k][i]/c[i];done[i]=1}}
-  return bg.map(b=>blur(b,w,h,4));
+function under(lab0,floor0,w0,h0){
+  // worked out at half size, since it is smooth, and enlarged at the end
+  const w=w0>>1,h=h0>>1,floor=new Uint8Array(w*h),lab=lab0.map(()=>new Float32Array(w*h));
+  for(let y=0,i=0;y<h;y++)for(let x=0;x<w;x++,i++){const j=2*y*w0+2*x,q=[j,j+1,j+w0,j+w0+1].filter(j=>floor0[j]);if(q.length)floor[i]=1;const p=q.length?q:[j];for(let k=0;k<3;k++){let s=0;for(const j of p)s+=lab0[k][j];lab[k][i]=s/p.length}}
+  const n=w*h,R=[4,10,25,60],bg=lab.map(()=>new Float32Array(n)),done=new Uint8Array(n),m=Float32Array.from(floor);
+  for(const r of R){const c=blur(m,w,h,r),v=lab.map(ch=>{const t=new Float32Array(n);for(let i=0;i<n;i++)t[i]=ch[i]*m[i];return blur(t,w,h,r)});for(let i=0;i<n;i++)if(!done[i]&&c[i]>(r===60?.001:.12)){for(let k=0;k<3;k++)bg[k][i]=v[k][i]/c[i];done[i]=1}}
+  return bg.map(b=>{const s=blur(b,w,h,2),o=new Float32Array(w0*h0);for(let y=0,i=0;y<h0;y++){const v=Math.max(0,Math.min(h-1,(y-.5)/2)),a=Math.min(h-2,v|0),q=v-a;for(let x=0;x<w0;x++,i++){const u=Math.max(0,Math.min(w-1,(x-.5)/2)),b=Math.min(w-2,u|0),p=u-b,j=a*w+b;o[i]=(s[j]*(1-p)+s[j+1]*p)*(1-q)+(s[j+w]*(1-p)+s[j+w+1]*p)*q}}return o});
 }
 /* The photo with everything but the tray taken away, the light evened out and the printing removed */
 function level(img,t){
@@ -349,10 +373,10 @@ function sides(hull,w,h){
 }
 /* Near a side the bare colour is that of the same strip further along the rim */
 function rims(lab,bg,t,w,h,out,inn){
-  const S=sides(t.hull,w,h),M=Math.max(w,h),step=3,win=Math.round(M*.22/step);
+  const S=sides(t.hull,w,h),M=Math.max(w,h),step=5,win=Math.round(M*.22/step);
   for(const e of S){const ns=Math.ceil(e.l/step)+1,nd=out+inn+1,T=[0,1,2].map(()=>new Float32Array(ns*nd));
     for(let d=0;d<nd;d++){const v=[];for(let s=0;s<ns;s++){const x=Math.round(e.a[0]+e.u[0]*s*step-e.u[1]*(d-out)),y=Math.round(e.a[1]+e.u[1]*s*step+e.u[0]*(d-out));if(x<1||y<1||x>=w-1||y>=h-1){v.push(null);continue}const i=y*w+x,p=lab.map(c=>c[i]);p.push(Math.hypot(p[1]-bg[1][i],p[2]-bg[2][i]));v.push(p)}
-      for(let s=0;s<ns;s+=8){let q=v.slice(Math.max(0,s-win),s+win).filter(Boolean);const z=q.filter(p=>p[3]<7);if(z.length>q.length*.2)q=z;for(let k=0;k<3;k++){const m=q.length?median(q.map(p=>p[k])):NaN;for(let j=s;j<Math.min(ns,s+8);j++)T[k][d*ns+j]=m}}}
+      for(let s=0;s<ns;s+=6){let q=v.slice(Math.max(0,s-win),s+win).filter(Boolean);const z=q.filter(p=>p[3]<7);if(z.length>q.length*.2)q=z;for(let k=0;k<3;k++){const m=q.length?median(q.map(p=>p[k])):NaN;for(let j=s;j<Math.min(ns,s+6);j++)T[k][d*ns+j]=m}}}
     e.T=T;e.ns=ns;e.nd=nd}
   for(let y=0,i=0;y<h;y++)for(let x=0;x<w;x++,i++){if(t.D[i]>=inn||t.D[i]<-out)continue;let b=null,m=1e9;
     for(const e of S){const dx=x-e.a[0],dy=y-e.a[1],s=dx*e.u[0]+dy*e.u[1],d=-dx*e.u[1]+dy*e.u[0];if(s<-out||s>e.l+out)continue;if(Math.abs(d)<m&&d>-out&&d<inn){m=Math.abs(d);b=[e,Math.max(0,Math.min(e.ns-1,Math.round(s/step))),Math.round(d+out)]}}
@@ -380,15 +404,20 @@ function finder(lab,w,h,D,out,opt={}){
   const n=w*h,{X,Y,Z}=edges(lab,w,h),M=Math.max(w,h),v=[];for(let i=0;i<n;i+=23)if(D[i]>5)v.push(Math.sqrt(X[i]+Z[i]));const T=opt.T||Math.max(.75,median(v)*3),T2=T*T;
   // which directions have an edge within a pixel or two
   const B=16,bits=new Uint16Array(n);{const e=new Uint16Array(n);for(let i=0;i<n;i++){if(D[i]<-out-3)continue;const t=X[i]+Z[i];if(t<T2)continue;const th=.5*Math.atan2(2*Y[i],X[i]-Z[i]),b=Math.round((th/Math.PI+1)*B)%B;e[i]=1<<b|1<<(b+1)%B|1<<(b+B-1)%B}
-    const u=new Uint16Array(n);for(let i=w+1;i<n-w-1;i++)u[i]=e[i]|e[i-1]|e[i+1]|e[i-w]|e[i+w];bits.set(u)}
+    const u=new Uint16Array(n);for(let i=w+1;i<n-w-1;i++)u[i]=e[i]|e[i-1]|e[i+1]|e[i-w]|e[i+w];
+    for(let i=w+1;i<n-w-1;i++)bits[i]=u[i]|u[i-1]|u[i+1]|u[i-w]|u[i+w]}
   const place=(p,x,y,c,s)=>[x+p[0]*c-p[1]*s,y+p[0]*s+p[1]*c,p[2]*c-p[3]*s,p[2]*s+p[3]*c];
+  // outlines are kept, since the same few sizes are tried all over the tray. Four numbers a point: place and direction, then which end or side it is on
+  const kept=new Map(),shapeOf=(a,b,s,K)=>{a=Math.round(a*16)/16;b=Math.round(b*16)/16;s=Math.round(s*20)/20;const key=((a*16*4096+b*16)*32+s*20)*128+K;let o=kept.get(key);if(o)return o;if(kept.size>6000)kept.clear();
+    const P=rimOf(a,b,s,K),p=new Float32Array(K*4),z=new Uint8Array(K),m=[0,0,0,0];P.forEach((q,i)=>{p.set(q,i*4);z[i]=Math.abs(q[0])>a-b*.75?(q[0]>0?0:1):(q[1]>0?2:3);m[z[i]]++});kept.set(key,o={p,z,m});return o};
+  const gain=new Float32Array(1025);for(let i=0;i<1025;i++)gain[i]=Math.min(5,.5*Math.log2(Math.max(1,i/8)));
   // share of the outline with an edge along it; ends and sides both have to be there
-  const score=(f,K=48)=>{const P=rimOf(f.a,f.b,f.s,K),c=Math.cos(f.t),s=Math.sin(f.t),R=Math.max(1,Math.min(2,f.b*.12)),q=[0,0,0,0],m=[0,0,0,0];let str=0,pw=0;
-    for(const p of P){const[x,y,nx,ny]=place(p,f.x,f.y,c,s),z=Math.abs(p[0])>f.a-f.b*.75?(p[0]>0?0:1):(p[1]>0?2:3);m[z]++;let best=0,bg=0;
-      for(let j=-R;j<=R;j+=1){const u=Math.round(x+nx*j),o=Math.round(y+ny*j);if(u<1||o<1||u>=w-1||o>=h-1)continue;const i=o*w+u,g=nx*nx*X[i]+2*nx*ny*Y[i]+ny*ny*Z[i];if(g>T2&&g>.6*(X[i]+Z[i])){const r=(1-.12*Math.abs(j))*Math.min(1,.55+.15*Math.sqrt(g)/T);if(r>best)best=r;const e=g*(1-.25*Math.abs(j));if(e>bg)bg=e}}
-      q[z]+=best;str+=best>0?1:0;if(bg)pw+=Math.min(5,.5*Math.log2(bg/T2))}
-    const parts=q.map((v,i)=>m[i]?v/m[i]:1);return{v:q.reduce((a,b)=>a+b)/P.length,hit:str/P.length,pw:pw/P.length,low:Math.min(...parts),parts}};
-  const refine=(f,o={})=>{const{size=.12,shape=true,pull=.2}=o,worth=f=>{const q=score(f);return q.v+pull*q.pw};let best={...f},sc=worth(best);const _=0,A=f.a,Bb=f.b;
+  const score=(f,K=48)=>{const{p,z,m}=shapeOf(f.a,f.b,f.s,K),c=Math.cos(f.t),s=Math.sin(f.t),R=Math.max(1,Math.min(2,f.b*.12));let q0=0,q1=0,q2=0,q3=0,str=0,pw=0;
+    for(let k=0,e=0;k<K;k++,e+=4){const px=p[e],py=p[e+1],nx=p[e+2]*c-p[e+3]*s,ny=p[e+2]*s+p[e+3]*c,x=f.x+px*c-py*s,y=f.y+px*s+py*c,xx=nx*nx,xy=2*nx*ny,yy=ny*ny;let best=0,bg=0;
+      for(let j=-R;j<=R;j+=1){const u=Math.round(x+nx*j),o=Math.round(y+ny*j);if(u<1||o<1||u>=w-1||o>=h-1)continue;const i=o*w+u,g=xx*X[i]+xy*Y[i]+yy*Z[i];if(g>T2&&g>.6*(X[i]+Z[i])){const n=j<0?-j:j,r=(1-.12*n)*Math.min(1,.55+.15*Math.sqrt(g)/T);if(r>best)best=r;const e=g*(1-.25*n);if(e>bg)bg=e}}
+      if(best>0){str++;const n=z[k];if(n===0)q0+=best;else if(n===1)q1+=best;else if(n===2)q2+=best;else q3+=best}if(bg)pw+=gain[Math.min(1024,bg/T2*8|0)]}
+    const parts=[m[0]?q0/m[0]:1,m[1]?q1/m[1]:1,m[2]?q2/m[2]:1,m[3]?q3/m[3]:1];return{v:(q0+q1+q2+q3)/K,hit:str/K,pw:pw/K,low:Math.min(...parts),parts}};
+  const refine=(f,o={})=>{const{size=.12,shape=true,pull=.2}=o,worth=f=>{const q=score(f);return q.v+pull*q.pw};let best={...f},sc=worth(best);const A=f.a,Bb=f.b;
     for(const k of[1,.5,.25]){for(let it=0;it<8;it++){let up=false;const st=[['x',3*k],['y',3*k],['t',.12*k],['a',A*.06*k],['b',Bb*.08*k]];if(shape)st.push(['s',.4*k]);
         for(const[p,d]of st)for(const g of[-d,d]){const c={...best,[p]:best[p]+g};if(c.b>c.a){c.b=c.a}if(c.s<0||c.s>1||Math.abs(c.a/A-1)>size||Math.abs(c.b/Bb-1)>size)continue;const q=worth(c);if(q>sc+1e-4){sc=q;best=c;up=true}}
         if(!up)break}}
@@ -413,6 +442,10 @@ function finder(lab,w,h,D,out,opt={}){
 const inside=(f,g=1)=>{const c=Math.cos(f.t),s=Math.sin(f.t),a=f.a*g,b=f.b*g;return(x,y)=>{const u=Math.abs((x-f.x)*c+(y-f.y)*s),v=Math.abs((y-f.y)*c-(x-f.x)*s);if(v>b||u>a)return false;const e=(u/a)**2+(v/b)**2<=1;if(e)return true;const m=a-b;return f.s>.4&&(u<=m||(u-m)**2+v*v<=b*b)}};
 const each=(f,w,h,fn,g=1)=>{const q=inside(f,g),r=f.a*g+1;for(let y=Math.max(0,Math.floor(f.y-r));y<=Math.min(h-1,f.y+r);y++)for(let x=Math.max(0,Math.floor(f.x-r));x<=Math.min(w-1,f.x+r);x++)if(q(x,y))fn(y*w+x)};
 const size=(f,g)=>Math.abs(Math.log(f.a/g.a))+Math.abs(Math.log(f.b/g.b));
+/* Learned from many shapes in tray photos, pills and not: a sum of small decision trees. Each tree is feature, limit, feature, limit, feature, limit, then four leaves */
+const TREES=[[2,.9722,11,.7044,4,.675,-.3919,-.1626,.3619,-.3957],[2,.9861,11,.6238,4,.675,-.3273,-.09131,.3141,-.3265],[2,.9722,11,.6238,4,.625,-.2904,-.1326,.2659,-.2927],[2,.9583,11,.7044,5,2,-.2655,-.1476,.271,-.1414],[2,.9583,11,.6238,4,.625,-.2486,-.1345,.2195,-.2624],[2,.9583,11,.6238,5,2,-.2351,-.113,.232,-.1245],[2,.9444,11,.5456,4,.675,-.2273,-.1332,.1864,-.2418],[1,.8907,2,.9028,4,.625,-.2163,-.0642,.2035,-.2269],[11,.5456,2,1,17,.8017,-.208,.1296,-.1714,.1645],[2,.9306,11,.4739,5,2,-.2097,-.1063,.21,-.1545],[11,.5456,14,2.239,2,.875,.003291,-.2039,-.1584,.1385],[6,.05993,5,2,7,8.066,.1617,-.1612,-.21,-.01218],[2,.9028,14,4.484,5,2,-.1149,-.2006,.1859,-.1237],[6,.05993,17,.7531,7,8.066,-.1531,.1182,-.2042,.008063],[14,5.066,6,.1397,1,.925,.1138,-.1989,-.1849,.134],[5,1,2,.8333,1,.925,-.1518,.2055,-.1642,.1225],[6,.0817,5,2,7,10.61,.1302,-.1154,-.2003,.03082],[14,7.849,2,.8472,20,51.76,-.1439,.1033,-.1907,.1286],[6,.0817,5,2,7,8.066,.1099,-.09741,-.1969,.01814],[14,4.484,2,.8472,7,14.67,-.1105,.111,-.1869,-.00808],[14,10.41,5,1,1,.9533,.1409,-.04618,-.1886,.1395],[6,.1397,2,.8333,0,.9857,-.1406,.06709,-.199,.09686],[4,.4,17,.6889,8,-.3775,-.1328,.06025,-.1978,.01869],[14,10.41,15,2.081,20,51.76,-.1106,.08974,-.1879,.1159],[6,.1397,5,1,0,.9857,.1164,-.0453,-.1947,.1012],[14,3.901,15,2.113,20,51.76,-.05823,.1207,-.1206,.1389],[1,.9533,5,2,13,.1891,.01911,-.12,.2061,-.02329],[2,.8472,15,1.671,15,1.986,.07742,-.1436,-.116,.09382],[14,14.32,4,.575,20,51.76,.04059,-.1875,-.1992,.02456],[6,.1594,18,37.08,0,.9857,.04699,-.1203,-.196,.08159],[2,.8194,14,1.533,15,2.05,.01499,-.1554,-.08202,.07798],[1,.9533,3,2.808,13,.1891,.00002747,-.1832,.1973,-.02173],[14,14.32,12,-8.66,0,.9587,-.1124,.04643,-.1854,.08645],[5,1,9,8.208,7,10.61,.2108,-.0001613,-.1218,.02981],[2,.8194,14,2.239,18,37.08,-.01207,-.1508,.05964,-.1126],[4,.5,4,.025,9,7.459,-.03984,.0969,.0893,-.1898],[1,.9533,18,37.08,13,.1891,.003244,-.1606,.1903,-.02581],[17,.608,15,1.671,15,2.247,.1279,-.1508,-.05146,.07491],[14,16.18,16,2.079,20,51.76,-.1623,.02943,-.1861,.02043],[5,3,12,-8.66,7,8.066,-.09822,.04585,-.1905,.04394],[8,13.45,4,.4,7,22.6,.0314,-.1549,-.2008,.159],[2,.875,15,1.671,15,2.081,.1272,-.0868,-.07531,.09634],[5,1,7,3.22,16,4.522,.2553,.009794,-.001069,-.1484],[12,-15.84,20,51.76,14,14.32,-.2079,.1685,.02569,-.1306],[4,.625,4,.025,9,5.974,-.03349,.07273,.0444,-.1883],[1,.9694,18,37.08,15,1.421,.008035,-.1268,-.3995,.1704],[2,.7917,14,2.239,8,8.278,-.01078,-.144,.03822,-.1046],[16,2.079,11,.6238,4,.4,-.04144,-.2651,.02238,-.1601],[7,46.65,16,4.522,16,4.19,.0396,-.1229,-.4341,.136],[5,3,7,2.977,7,8.066,.1562,-.008152,-.1785,.02884],[6,.1594,7,2.977,0,.9689,.12,-.01007,-.1874,.07574],[17,.608,15,1.671,15,1.949,.03101,-.1295,-.06,.04423],[1,.925,3,2.853,15,1.909,.00226,-.1555,-.1788,.1494],[8,27.12,9,19.25,1,.925,-.01304,.09733,-.2197,.0209],[12,-15.84,20,51.76,2,.8889,-.1835,.1258,-.04814,.0399],[14,18.86,15,1.421,7,22.6,-.1717,.01698,-.201,-.006027],[16,2.079,8,-5.644,7,46.65,-.2728,-.03436,.02154,-.115],[14,1.533,11,.5456,20,51.76,.2153,.008928,-.03877,.0922],[2,.7778,9,10.64,15,1.421,-.02669,-.142,-.172,.02102],[12,-8.66,20,51.76,5,2,-.1242,.1192,.05112,-.03591],[1,.9794,14,4.484,15,1.575,.02122,-.05142,-.04171,.1749],[8,27.12,4,.675,1,.925,.01268,-.1797,-.2141,.01925],[16,2.079,0,.837,0,.6635,-.009965,-.2527,-.1172,.01891],[16,4.787,7,46.65,7,28.31,.02123,-.1408,-.2618,.0927],[5,4,7,3.22,7,8.066,.1052,-.01224,-.1763,.007105],[4,.325,7,2.977,9,7.459,.1287,-.008013,.1432,-.1501],[17,.8337,15,1.865,15,2.247,.1339,-.07968,-.07197,.1277],[1,.9794,18,37.08,13,.1891,.008436,-.07691,.1861,.02007],[16,.6931,13,-.07651,14,18.86,-.222,-.0001066,.01193,-.1315],[17,.555,10,3.56,7,3.22,-.1675,-.04277,.09592,-.00739],[4,.625,4,.025,9,5.974,-.02102,.04386,.02294,-.1767],[8,27.12,9,21.92,1,.925,-.006903,.1053,-.2016,.02098],[0,.6635,14,2.239,3,1.896,-.009992,-.1495,.08207,-.01095],[17,.9088,15,2.019,15,2.113,.0646,-.06273,-.09221,.1672],[1,.9694,13,-.00703,13,.1891,.006779,-.07668,.1842,-.05135],[4,.675,10,-1.447,13,-1.72,-.1178,.01216,-.00007039,-.1706],[16,.6931,18,31.51,14,7.849,-.2196,.007751,.01977,-.05048],[19,1.303,9,5.974,17,.9253,-.04453,.02153,-.1859,.07149],[14,29.11,16,4.787,13,.6915,.01098,-.09779,-.1745,-.000727],[0,.6844,14,2.239,15,1.421,-.0143,-.1249,-.1396,.01619],[12,-4.995,20,51.76,7,46.65,-.07692,.07951,.02827,-.1059],[1,.925,2,.9722,15,2.081,.009087,-.09227,-.0501,.1806],[17,.9088,15,2.019,15,2.178,.05353,-.05475,-.06082,.1537],[5,3,7,3.488,11,.8228,.0995,-.009022,-.1316,.05378],[4,.25,9,5.974,2,.9028,-.05055,.03099,-.1589,.06238],[1,.9794,18,19.47,13,.1891,.01745,-.03982,.1733,.02],[4,.675,7,3.488,13,-1.72,.06715,-.009043,-.00005005,-.1646],[0,.7561,15,1.421,16,2.485,.1827,-.07056,-.1204,.02906],[15,3.405,2,.7222,0,.9421,-.1042,.01138,-.2002,.115],[8,27.12,4,.25,1,.925,.01168,-.07265,-.1852,.01946]];
+const LEAN=.45,SPOT=.2,LOOK=260; // how much the written rules count next to the model, and from where an uncounted shape is pointed out
+const judge=q=>{let s=0;for(const t of TREES)s+=q[t[0]]<t[1]?(q[t[2]]<t[3]?t[6]:t[7]):(q[t[4]]<t[5]?t[8]:t[9]);return 1/(1+Math.exp(-s))};
 /* Count the pills on a tray found in a wider photo, by outline */
 function onTray(img,dbg={},t0=null){
   const w=img.width,h=img.height,n=w*h,M=Math.max(w,h),t=t0||findTray(toLab(img.data,n),w,h);if(!t)return null;const q=level(img,t);if(!t.sides.length)return null;
@@ -421,6 +454,10 @@ function onTray(img,dbg={},t0=null){
   const look=f=>{let c=0,l=0,k=0,a=0,b=0,v=0;each(f,w,h,i=>{k++;c+=q.dc[i];l+=q.dl[i];v+=q.dl[i]**2;a+=lab[1][i];b+=lab[2][i]},.8);k=k||1;return{c:c/k,l:l/k,sd:Math.sqrt(Math.max(0,v/k-(l/k)**2)),A:a/k,B:b/k}};
   const print=new Float32Array(n);for(let i=0;i<n;i++)print[i]=q.dl[i]<-20&&q.dc[i]<12&&q.F[i]>q.r+1.5?1:0;const near=blur(print,w,h,1),busy=blur(print,w,h,Math.round(M*.03));
   const more=f=>{const P=rimOf(f.a,f.b,f.s,40),c=Math.cos(f.t),s=Math.sin(f.t);let k=0,e=0;for(const p of P){let m=0;for(const j of[-2,0,2]){const x=Math.round(f.x+(p[0]+p[2]*j)*c-(p[1]+p[3]*j)*s),y=Math.round(f.y+(p[0]+p[2]*j)*s+(p[1]+p[3]*j)*c);if(x>=0&&y>=0&&x<w&&y<h)m=Math.max(m,near[y*w+x])}if(m>.3)k++}f.ink=k/40;f.past=F.past(f);f.line=f.past.filter(v=>v>.6).length;f.busy=busy[Math.round(f.y)*w+Math.round(f.x)];f.D=D[Math.round(f.y)*w+Math.round(f.x)];return Object.assign(f,look(f))};
+  // everything the model looks at: the outline, the print, the difference from the bare tray, and the likeness to the clear pills in the photo
+  const measure=(L,bad)=>{const K=f=>f.c+.7*Math.abs(f.l),top=L.filter(f=>f.v>.9&&f.low>.7&&!bad(f)),T=top.length?top:L.slice().sort((a,b)=>b.v-a.v).slice(0,1),g=q=>median(T.map(q)),Gc=g(f=>f.c),Gl=g(f=>f.l),Gp=g(f=>f.pw),GA=g(f=>f.A),GB=g(f=>f.B),GK=g(K);
+    for(const f of L){const c=Math.cos(f.t),s=Math.sin(f.t),e=[1,-1].map(v=>K(look({...f,x:f.x+c*f.a*.55*v,y:f.y+s*f.a*.55*v,a:f.a*.4,b:f.b*.8,s:0}))),P=f.parts.slice().sort((a,b)=>a-b);
+      f.q=[f.v,f.low,f.hit,f.pw,f.ink,f.line,f.busy,f.c,f.l,f.sd,Math.max(-3,Math.min(6,f.D/f.b)),f.c/(Gc+3),f.l-Gl,f.pw-Gp,Math.hypot(f.A-GA,f.B-GB),f.a/f.b,Math.log(1+top.length),P[1],Math.min(...e),Math.min(...e)/(GK+3),Math.abs(e[0]-e[1])]}};
   // clear single pills give the size
   const seeds=[],from=(mask)=>{const c=components(mask,w,h,1),px={};for(const r of c.list)if(!r.edge&&r.area>M*M*.00025&&r.area<M*M*.02)px[r.id]=[];for(let i=0;i<n;i++)px[c.lab[i]]?.push(i);for(const p of Object.values(px)){const s=shape({px:p},w);if(s.fill<.8||s.l1>14*s.l2)continue;let b=0,e=0,g=0;for(const i of p){const x=i%w-s.x,y=(i/w|0)-s.y;b+=x*x;e+=x*y;g+=y*y}seeds.push({x:s.x,y:s.y,a:2*Math.sqrt(s.l1),b:2*Math.sqrt(s.l2),s:.7,t:.5*Math.atan2(2*e,b-g)})}};
   for(const[c,l]of[[8,5],[16,10],[30,1e9]]){const m=new Uint8Array(n);for(let i=0;i<n;i++)m[i]=D[i]>-out&&(q.dc[i]>c||q.dl[i]>l||q.dl[i]<-2*l)?1:0;const s=blur(m,w,h,2);for(let i=0;i<n;i++)m[i]=s[i]>.55?1:0;from(m)}
@@ -442,22 +479,29 @@ function onTray(img,dbg={},t0=null){
   dbg.twice=twice;if(twice.length){const u=[];for(const[,g]of twice.sort((a,b)=>b[1].v-a[1].v))if(!u.some(o=>Math.hypot(o.x-g.x,o.y-g.y)<g.b*1.2))u.push(g);good=good.filter(f=>f.a>1.75*f.b||!u.some(g=>inside(g,1.05)(f.x,f.y))).concat(u)}
   dbg.seeds=seeds;dbg.good=good;
   const kinds=[];let pool=good.slice();while(pool.length&&kinds.length<3){let top=null,sc=0;for(const g of pool){const near=pool.filter(o=>size(o,g)<.22),v=near.reduce((s,o)=>s+o.v*o.v*(1+Math.min(1,(o.c+Math.abs(o.l))/15))*(o.a*o.b)**.25,0);if(v>sc){sc=v;top=near}}const k={a:median(top.map(o=>o.a)),b:median(top.map(o=>o.b)),s:median(top.map(o=>o.s)),n:top.length,sc};kinds.push(k);pool=pool.filter(o=>size(o,k)>.4)}
-  if(!kinds.length){const L=[];for(let b=M*.009;b<M*.021;b*=1.18)for(const r of[1,1.4,1.9,2.6]){const k={a:b*r,b,s:.6};const T=[];for(const f of F.scan(k,.72,1.5)){if(T.length>40)break;const i=f.y*w+f.x;if((busy[i]<.05||t.D[i]<b*1.5&&busy[i]<.2)&&!T.some(o=>Math.hypot(o.x-f.x,o.y-f.y)<b))T.push(f)}for(const f of T){const g=more(F.refine(f,{size:.14}));if(g.v>.7&&g.low>.35&&!bad(g))L.push(g)}}{const W=f=>f.v+f.low*.2-f.line*.05-f.ink*.2+Math.min(.12,f.a*f.b/M/M*200)+f.pw*.03;L.sort((x,y)=>W(y)-W(x))};dbg.L=L;const top=L[0];if(top)kinds.push({a:top.a,b:top.b,s:top.s,n:1,sc:0,guess:true,f:top})}
+  if(!kinds.length){const L=[];for(let b=M*.009;b<M*.021;b*=1.18)for(const r of[1,1.4,1.9,2.6]){const k={a:b*r,b,s:.6};const T=[];for(const f of F.scan(k,.72,1.5)){if(T.length>40)break;const i=f.y*w+f.x;if((busy[i]<.05||t.D[i]<b*1.5&&busy[i]<.2)&&!T.some(o=>Math.hypot(o.x-f.x,o.y-f.y)<b))T.push(f)}for(const f of T){const g=more(F.refine(f,{size:.14}));if(g.v>.7&&g.low>.35&&!bad(g))L.push(g)}}{const W=f=>f.v+f.low*.2-Math.max(0,f.line-1)*.07-f.ink*.2+Math.min(.12,f.a*f.b/M/M*200)+f.pw*.03-(t.sides.some(e=>Math.abs((f.x-e.a[0])*e.u[1]-(f.y-e.a[1])*e.u[0])<f.b*2&&Math.abs(Math.cos(f.t)*e.u[1]-Math.sin(f.t)*e.u[0])<.14)?.25:0);L.sort((x,y)=>W(y)-W(x))};dbg.L=L;const top=L[0];if(top)kinds.push({a:top.a,b:top.b,s:top.s,n:1,sc:0,guess:true,f:top})}
   dbg.kinds=kinds;dbg.more=more;dbg.bad=bad;if(!kinds.length)return listed([],w,h);
-  const search=k=>{const raw=F.scan(k,.66),c1=[];for(const f of raw){if(c1.length>400)break;if(c1.some(g=>Math.hypot(g.x-f.x,g.y-f.y)<k.b*.45&&Math.abs(Math.sin(g.t-f.t))<.3))continue;c1.push(f)}
-    let c2=c1.map(f=>{const r=F.refine(f,{size:.12,shape:false});if(r.v>.8)return r;const q=F.refine(f,{size:.12,shape:false,pull:.03});return q.v>r.v+.04?q:r}).filter(f=>f.v>.55).map(f=>more(f)).filter(f=>!bad(f));dbg.c1=c1;dbg.c2=c2;
+  const search=k=>{// a loose first look, ranked by a quick measurement, so that only the likely ones are worked out exactly
+    const raw=F.scan(k,.62).slice(0,9000);for(const f of raw){const q=F.score(f,24);f.pre=q.v+.12*q.pw+.2*q.low}raw.sort((a,b)=>b.pre-a.pre);
+    const c1=[];for(const f of raw){if(c1.length>=LOOK)break;if(!c1.some(g=>Math.abs(g.x-f.x)<k.b*.45&&Math.hypot(g.x-f.x,g.y-f.y)<k.b*.45&&Math.abs(Math.sin(g.t-f.t))<.3))c1.push(f)}
+    let c2=c1.map(f=>{const r=F.refine(f,{size:.12,shape:false});if(r.v>.8||r.v<.35)return r;const q=F.refine(f,{size:.12,shape:false,pull:.03});return q.v>r.v+.04?q:r}).filter(f=>f.v>.48).map(f=>more(f));measure(c2,bad);dbg.cand=c2;dbg.c1=c1;
+    c2=c2.filter(f=>f.D>-f.b*.9||f.v>.94);const all2=c2; // over the rim, real pills have a nearly perfect outline
+   c2=c2.filter(f=>!bad(f));dbg.c2=c2;
     // when the clear pills all stand out from the tray, something that hardly does is not one of them
     const top=c2.filter(f=>f.v>.9),low=g=>{const z=top.map(g).sort((a,b)=>a-b);return z[z.length*.2|0]||0},K=f=>f.c+.7*Math.abs(f.l),z0=low(K),z1=low(f=>f.c);
     if(z0>24)c2=c2.filter(f=>f.v>.93||K(f)>.4*z0);const zm=median(top.map(f=>f.c)),need=z1>.6*zm?.6:.35;
-    if(z1>9)c2=c2.filter(f=>{if(f.c>need*z1)return true;f.odd=true;return f.v>.93&&f.ink<.3&&f.line<3&&f.D>f.b*1.5||f.v>.91&&f.low>.8&&f.ink<.3&&f.line<3});
-    c2.sort((a,b)=>b.v+.05*b.pw-a.v-.05*a.pw);const own=new Uint8Array(n),items=[];
-    for(const f of c2){let all=0,o=0;each(f,w,h,i=>{all++;o+=own[i]},.92);if(o>all*.18)continue;each(f,w,h,i=>{own[i]=1},.92);items.push(f)}
+    if(z1>9)c2=c2.filter(f=>{if(f.c>need*z1||f.v>.97&&f.low>.9)return true;f.odd=true;return f.v>.93&&f.ink<.3&&f.line<3&&f.D>f.b*1.5||f.v>.91&&f.low>.8&&f.ink<.3&&f.line<3});
+    const own=new Uint8Array(n),items=[];items.maybe=[];
+    // the written rules and the model each miss what the other sees, so both have a say
+    if(TREES.length){const ok=new Set(c2);for(const f of all2){f.p=judge(f.q);f.ok=ok.has(f);f.say=f.p+(f.ok&&!(f.p<.15&&f.v<.8&&(f.line||f.busy>.06))?LEAN*Math.max(0,Math.min(1,f.D<f.b*1.3?(f.v-.7)*5:f.l<-8?(f.v-.65)*6:(f.v-.5)*9)):0)}c2=all2.filter(f=>f.say>SPOT).sort((a,b)=>b.say+.3*b.v+.05*b.pw-a.say-.3*a.v-.05*a.pw)}
+    else c2.sort((a,b)=>b.v+.05*b.pw-a.v-.05*a.pw);
+    for(const f of c2){let all=0,o=0;each(f,w,h,i=>{all++;o+=own[i]},.92);if(o>all*.18)continue;if(f.say<.5){items.maybe.push(f);continue}each(f,w,h,i=>{own[i]=1},.92);items.push(f)}
     return items};
   const worth=L=>L.reduce((s,f)=>s+Math.max(0,f.v-.6)*(f.odd?.3:1)*Math.min(1,f.low+.2)*f.a*f.b*(1+.15*f.pw)*(1-f.ink*.7)*Math.min(1,.25+(f.c+Math.abs(f.l))/16),0);
   let k=kinds[0],items=search(k);dbg.tries=[[k.a,k.b,items.length,worth(items)]];
-  if(items.length<40)for(const z of kinds.slice(1)){if(z.sc<kinds[0].sc*.12)continue;const L=search(z);dbg.tries.push([z.a,z.b,L.length,worth(L)]);
+  for(const z of kinds.slice(1)){const twin=k.a<2*k.b&&z.a>1.55*k.a&&Math.abs(Math.log(z.b/k.b))<.35;if(z.sc<kinds[0].sc*.12||items.length>=40&&!twin)continue;const L=search(z);dbg.tries.push([z.a,z.b,L.length,worth(L)]);
     // two halves of a capsule explain as much as the capsule does, so prefer the whole
-    const clear=L.filter(f=>f.v>.84),whole=k.a<1.75*k.b&&z.a>1.6*k.a&&Math.abs(Math.log(z.b/k.b))<.35&&items.filter(f=>clear.some(g=>inside(g,1.1)(f.x,f.y))).length>=.5*items.length,part=z.a<1.75*z.b&&k.a>1.6*z.a&&Math.abs(Math.log(z.b/k.b))<.35;
+    const clear=L.filter(f=>f.v>.84),whole=twin&&items.filter(f=>clear.some(g=>inside(g,1.1)(f.x,f.y))).length>=.5*items.length,part=z.a<2*z.b&&k.a>1.55*z.a&&Math.abs(Math.log(z.b/k.b))<.35;
     if(whole||!part&&worth(L)>worth(items)*1.08){k=z;items=L}}
   if(!items.length&&k.guess)items=[k.f];
   for(let it=0;it<2;it++){const best=items.filter(f=>f.v>.88&&f.low>.65&&f.line<2).slice(0,12);if(!best.length||best.length<Math.min(3,items.length))break;
@@ -465,17 +509,17 @@ function onTray(img,dbg={},t0=null){
     dbg.sizes=(dbg.sizes||[]).concat([[k.a,k.b,z.a,z.b]]);if(size(z,k)<.07)break;const again=search(z);if(worth(again)<worth(items)*.95)break;k=z;items=again}
   kinds[0]=k;
   // a pill against the rim is mirrored in it
-  const mirrored=f=>(f.v<.92||f.line>2)&&f.D<-f.b*.4&&items.some(o=>o!==f&&o.D>f.D+f.b*.5&&(f.c<.75*o.c||f.l<o.l-15)&&Math.hypot(o.x-f.x,o.y-f.y)<f.b*3.2);
+  const mirrored=f=>!(f.p>.9)&&(f.v<.92||f.line>2)&&f.D<-f.b*.4&&items.some(o=>o!==f&&o.D>f.D+f.b*.5&&(f.c<.75*o.c||f.l<o.l-15)&&Math.hypot(o.x-f.x,o.y-f.y)<f.b*3.2);
   dbg.gone=[];for(let i=items.length;i--;)if(mirrored(items[i]))dbg.gone.push(items.splice(i,1)[0]);
   // or throws a shadow with a clear edge: darker than the pills, and touching one
-  {const ml=median(items.map(o=>o.l)),mc=median(items.map(o=>o.c));for(let i=items.length;i--;){const f=items[i];f.dark=f.l<ml-14&&f.c<mc;if(f.v<.93&&f.l<ml-11&&f.c<mc*1.1&&items.some(o=>o!==f&&o.l>f.l+12&&Math.hypot(o.x-f.x,o.y-f.y)<f.b*2))items.splice(i,1)}}
-  for(const f of items)f.sure=f.v>.84&&f.low>.6&&!f.odd&&!f.dark&&!k.guess;
+  {const ml=median(items.map(o=>o.l)),mc=median(items.map(o=>o.c));for(let i=items.length;i--;){const f=items[i];f.dark=f.l<ml-14&&f.c<mc;if(!(f.p>.9)&&f.v<.93&&f.l<ml-11&&f.c<mc*1.1&&items.some(o=>o!==f&&o.l>f.l+12&&Math.hypot(o.x-f.x,o.y-f.y)<f.b*(f.odd?3.2:2)))items.splice(i,1)}}
+  for(const f of items)f.sure=f.p!==undefined?!k.guess&&(f.ok?f.p>.7:f.p>.95):f.v>.84&&f.low>.6&&!f.odd&&!f.dark&&!k.guess;
   // pill-coloured patches that nothing covers: one more try, and otherwise a mark for the user to check
   const typ=median(items.map(f=>f.c)),area=Math.PI*k.a*k.b;if(typ>9){const m=new Uint8Array(n);for(let i=0;i<n;i++)m[i]=D[i]>-k.b&&q.dc[i]>Math.max(12,typ*.6)?1:0;for(const f of items)each(f,w,h,i=>{m[i]=0},1.22);
     const s=blur(m,w,h,2);for(let i=0;i<n;i++)m[i]=s[i]>.6?1:0;const c=components(m,w,h,1),px={};for(const r of c.list)if(r.area>area*.3)px[r.id]=[];for(let i=0;i<n;i++)px[c.lab[i]]?.push(i);
     for(const p of Object.values(px)){const r=shape({px:p},w);if(r.l2<(k.b*.27)**2)continue;let t=null;for(let j=0;j<8;j++){const f=F.refine({x:r.x,y:r.y,...k,t:j*Math.PI/8},{size:.22});if(!t||f.w>t.w)t=f}more(t);let all=0,o=0;each(t,w,h,i=>{all++;for(const f of items)if(inside(f,.92)(i%w,i/w|0)){o++;break}},.92);
       if(o>all*.3){if(p.length<area*.5)continue;t={...t,x:r.x,y:r.y,v:.3}}items.push({...t,late:true,sure:t.v>.92&&t.low>.75&&o<all*.1})}}
-  return listed(items,w,h);
+  const r=listed(items,w,h);r.maybe=[];for(const f of items.maybe||[])if(!items.some(o=>inside(o,.9)(f.x,f.y))&&!r.maybe.some(o=>Math.hypot(o.x-f.x,o.y-f.y)<f.b*1.5))r.maybe.push({x:f.x,y:f.y,p:f.p});return r;
 }
 /* In the form the rest of the app uses */
 function listed(items,w,h){
@@ -732,14 +776,14 @@ function label(poor){
 }
 function show(){
   if(added&&keep.tally.at(-1)!==items.length){keep.tally[keep.tally.length-1]=items.length;return tally()} // a correction after saving updates the saved tray
-  const n=items.length,un=items.filter(p=>!p.sure).length,soft=src&&n&&res?.crisp<1.48,poor=soft||src&&un>=Math.max(1,n*(res?.low?.05:res?.tray?.2:.3)),m=[];
+  const open_=unseen().length,n=items.length,un=items.filter(p=>!p.sure).length,soft=src&&n&&res?.crisp<1.48,poor=soft||src&&un>=Math.max(1,n*(res?.low?.05:res?.tray?.2:.3)),m=[];
   $('count').value=n;$('kind').textContent=!src?'No photo yet':label(poor)+' on this tray';if(src&&keep.tally.length>(added?1:0))$('kind').textContent+=', '+(keep.tally.reduce((a,b)=>a+b,0)+(added?0:n))+' in total';
   if(src&&!res)m.push('The photo did not load properly. Please choose it again.');
   if(src&&res){
     if(!n)m.push(key?'That colour is too close to the surface. Tap Undo, then try a stronger colour.':'No pills found. Try a plain surface that contrasts with the pills.');
     else if(soft)m.push('The photo is blurry, so do not rely on this count. Hold the phone still, tap the pills to focus, and take it again.');
     else if(poor)m.push(res.low?'The pills are too close in colour to the tray, so do not rely on this count. Try a darker or brighter surface.':'Hard to read, so do not rely on this count. Spread the pills out and retake'+(res.key?'.':', or tap Count by colour.'));
-    else{if(un)m.push('Check the '+(un===1?'yellow mark.':un+' yellow marks.'));if(res.low)m.push('The pills are close in colour to the surface, so some may be missed.')}
+    else{if(un)m.push('Check the '+(un===1?'yellow mark.':un+' yellow marks.'));if(open_)m.push((open_===1?'A dashed ring shows a spot':'Dashed rings show '+open_+' spots')+' that may be an uncounted pill. Tap to add it if it is one.');if(res.low)m.push('The pills are close in colour to the surface, so some may be missed.')}
     {const r=items.filter(p=>p.kind==='round').length,l=items.filter(p=>p.kind==='long').length;if(!poor&&r&&l&&r+l===n)m.push(r+' round, '+l+' long.')}
     if(n&&res.round)m.push('Counted by round shape.');
     if(n&&res.key)m.push('Counted by colour, one mark for each coloured end.')}
@@ -747,6 +791,8 @@ function show(){
   $('note').textContent=m.join(' ');$('note').className=poor?'bad':'';$('undo').disabled=!hist.length;$('add').disabled=!n||added;
   $('add').textContent=added?'Saved. Take the next photo':'Save and count another tray';goal();draw();
 }
+/* Possible pills that have no mark yet */
+const unseen=()=>{const r=Math.sqrt((res?.ref||400)/Math.PI)/map.f;return(res?.maybe||[]).map(p=>({x:p.x/map.f+map.ox,y:p.y/map.f+map.oy,r})).filter(s=>!items.some(p=>Math.hypot(p.x-s.x,p.y-s.y)<r*1.1))};
 /* Target minus everything saved, minus this tray unless it is already saved */
 function goal(){
   const want=parseInt($('want').value),have=keep.tally.reduce((a,b)=>a+b,0)+(added?0:items.length),d=want-have,ok=want>0;
@@ -762,6 +808,7 @@ function draw(){
   items.forEach((p,i)=>{const x=V.x+p.x*V.s,y=V.y+p.y*V.s,r=Math.max(4,Math.min(14,p.r*V.s*.72));if(x<-20||y<-20||x>W+20||y>H+20)return;
     ctx.beginPath();ctx.arc(x,y,r,0,7);ctx.fillStyle=p.sure?'#11162e':'#ffdd33';ctx.fill();ctx.lineWidth=1.5;ctx.strokeStyle=p.sure?'#fff':'#11162e';ctx.stroke();
     if(r>=8){ctx.fillStyle=p.sure?'#fff':'#11162e';ctx.font=`600 ${Math.min(13,r*1.05)}px Barlow,sans-serif`;ctx.fillText(i+1,x,y+.5)}});
+  ctx.setLineDash([4,3]);for(const p of unseen()){const x=V.x+p.x*V.s,y=V.y+p.y*V.s,r=Math.max(8,Math.min(22,p.r*V.s));for(const[c,l]of[['#11162e',4],['#ffdd33',2]]){ctx.beginPath();ctx.arc(x,y,r,0,7);ctx.lineWidth=l;ctx.strokeStyle=c;ctx.stroke()}}ctx.setLineDash([]);
 }
 function fit(){if(!src)return;const a={x:0,y:0,w:src.width,h:src.height},W=view.clientWidth,H=view.clientHeight,s=Math.min(W/a.w,H/a.h);V={s,x:(W-a.w*s)/2-a.x*s,y:(H-a.h*s)/2-a.y*s};$('zoom').hidden=true;draw()}
 function zoom(k,x=view.clientWidth/2,y=view.clientHeight/2){if(!src)return;const lo=Math.min(view.clientWidth/src.width,view.clientHeight/src.height)*.8,s=Math.max(lo,Math.min(8,V.s*k));k=s/V.s;V={s,x:x-(x-V.x)*k,y:y-(y-V.y)*k};$('zoom').hidden=false;draw()}
@@ -777,8 +824,9 @@ async function open(file){
 function tap(sx,sy){
   if(!src||!res)return;const x=(sx-V.x)/V.s,y=(sy-V.y)/V.s;if(x<0||y<0||x>src.width||y>src.height)return;
   if(pick){const d=src.getContext('2d').getImageData(Math.max(0,x-2|0),Math.max(0,y-2|0),5,5).data,[,A,B]=toLab(d,25);snap();key=[median(A),median(B)];setPick(false);count();return}
-  const near=items.map(p=>[Math.hypot(p.x-x,p.y-y)*V.s,p]).sort((a,b)=>a[0]-b[0])[0];snap();
-  if(near&&near[0]<17)items=items.filter(p=>p!==near[1]);
+  const near=items.map(p=>[Math.hypot(p.x-x,p.y-y)*V.s,p]).sort((a,b)=>a[0]-b[0])[0],ring=unseen().map(p=>[Math.hypot(p.x-x,p.y-y)*V.s,p]).sort((a,b)=>a[0]-b[0])[0];snap();
+  if(ring&&ring[0]<20&&(!near||ring[0]<near[0]))items=[...items,{id:-Date.now(),...ring[1],sure:true}];
+  else if(near&&near[0]<17)items=items.filter(p=>p!==near[1]);
   else items=[...items,{id:-Date.now(),x,y,r:items[0]?.r||Math.sqrt((res.ref||400)/Math.PI)/map.f,sure:true}];
   outline();show();
 }
