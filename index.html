@@ -425,7 +425,7 @@ function finder(lab,w,h,D,out,opt={}){
         if(!up)break}}
     return{...best,...score(best,72),w:sc}};
   // the same on a padded copy, with running totals of edge pixels to pass over empty areas quickly
-  const pad=Math.ceil(M*.06)+4,pw=w+2*pad,ph=h+2*pad,wide=new Uint16Array(pw*ph),sum=new Int32Array((w+1)*(h+1));
+  const pad=Math.ceil(M*.13)+4,pw=w+2*pad,ph=h+2*pad,wide=new Uint16Array(pw*ph),sum=new Int32Array((w+1)*(h+1));
   for(let y=0;y<h;y++){let s=0;for(let x=0;x<w;x++){const b=bits[y*w+x];wide[(y+pad)*pw+x+pad]=b;if(b)s++;sum[(y+1)*(w+1)+x+1]=sum[y*(w+1)+x+1]+s}}
   const scan=(kind,min=.62,fast=1)=>{const K=32,P=rimOf(kind.a,kind.b,kind.s,K),na=kind.a<kind.b*1.08?1:Math.max(8,Math.min(48,Math.round(Math.PI*kind.a/4/fast))),step=Math.max(2,Math.round(kind.b*.16*fast)),miss=Math.floor(K*(1-min)),found=[];
     if(kind.a>pad-3)return found;
@@ -446,7 +446,7 @@ const each=(f,w,h,fn,g=1)=>{const q=inside(f,g),r=f.a*g+1;for(let y=Math.max(0,M
 const size=(f,g)=>Math.abs(Math.log(f.a/g.a))+Math.abs(Math.log(f.b/g.b));
 /* Learned from many shapes in tray photos, pills and not: a sum of small decision trees. Each tree is feature, limit, feature, limit, feature, limit, then four leaves */
 const TREES=[[2,.9722,11,.7044,4,.675,-.3919,-.1626,.3619,-.3957],[2,.9861,11,.6238,4,.675,-.3273,-.09131,.3141,-.3265],[2,.9722,11,.6238,4,.625,-.2904,-.1326,.2659,-.2927],[2,.9583,11,.7044,5,2,-.2655,-.1476,.271,-.1414],[2,.9583,11,.6238,4,.625,-.2486,-.1345,.2195,-.2624],[2,.9583,11,.6238,5,2,-.2351,-.113,.232,-.1245],[2,.9444,11,.5456,4,.675,-.2273,-.1332,.1864,-.2418],[1,.8907,2,.9028,4,.625,-.2163,-.0642,.2035,-.2269],[11,.5456,2,1,17,.8017,-.208,.1296,-.1714,.1645],[2,.9306,11,.4739,5,2,-.2097,-.1063,.21,-.1545],[11,.5456,14,2.239,2,.875,.003291,-.2039,-.1584,.1385],[6,.05993,5,2,7,8.066,.1617,-.1612,-.21,-.01218],[2,.9028,14,4.484,5,2,-.1149,-.2006,.1859,-.1237],[6,.05993,17,.7531,7,8.066,-.1531,.1182,-.2042,.008063],[14,5.066,6,.1397,1,.925,.1138,-.1989,-.1849,.134],[5,1,2,.8333,1,.925,-.1518,.2055,-.1642,.1225],[6,.0817,5,2,7,10.61,.1302,-.1154,-.2003,.03082],[14,7.849,2,.8472,20,51.76,-.1439,.1033,-.1907,.1286],[6,.0817,5,2,7,8.066,.1099,-.09741,-.1969,.01814],[14,4.484,2,.8472,7,14.67,-.1105,.111,-.1869,-.00808],[14,10.41,5,1,1,.9533,.1409,-.04618,-.1886,.1395],[6,.1397,2,.8333,0,.9857,-.1406,.06709,-.199,.09686],[4,.4,17,.6889,8,-.3775,-.1328,.06025,-.1978,.01869],[14,10.41,15,2.081,20,51.76,-.1106,.08974,-.1879,.1159],[6,.1397,5,1,0,.9857,.1164,-.0453,-.1947,.1012],[14,3.901,15,2.113,20,51.76,-.05823,.1207,-.1206,.1389],[1,.9533,5,2,13,.1891,.01911,-.12,.2061,-.02329],[2,.8472,15,1.671,15,1.986,.07742,-.1436,-.116,.09382],[14,14.32,4,.575,20,51.76,.04059,-.1875,-.1992,.02456],[6,.1594,18,37.08,0,.9857,.04699,-.1203,-.196,.08159],[2,.8194,14,1.533,15,2.05,.01499,-.1554,-.08202,.07798],[1,.9533,3,2.808,13,.1891,.00002747,-.1832,.1973,-.02173],[14,14.32,12,-8.66,0,.9587,-.1124,.04643,-.1854,.08645],[5,1,9,8.208,7,10.61,.2108,-.0001613,-.1218,.02981],[2,.8194,14,2.239,18,37.08,-.01207,-.1508,.05964,-.1126],[4,.5,4,.025,9,7.459,-.03984,.0969,.0893,-.1898],[1,.9533,18,37.08,13,.1891,.003244,-.1606,.1903,-.02581],[17,.608,15,1.671,15,2.247,.1279,-.1508,-.05146,.07491],[14,16.18,16,2.079,20,51.76,-.1623,.02943,-.1861,.02043],[5,3,12,-8.66,7,8.066,-.09822,.04585,-.1905,.04394],[8,13.45,4,.4,7,22.6,.0314,-.1549,-.2008,.159],[2,.875,15,1.671,15,2.081,.1272,-.0868,-.07531,.09634],[5,1,7,3.22,16,4.522,.2553,.009794,-.001069,-.1484],[12,-15.84,20,51.76,14,14.32,-.2079,.1685,.02569,-.1306],[4,.625,4,.025,9,5.974,-.03349,.07273,.0444,-.1883],[1,.9694,18,37.08,15,1.421,.008035,-.1268,-.3995,.1704],[2,.7917,14,2.239,8,8.278,-.01078,-.144,.03822,-.1046],[16,2.079,11,.6238,4,.4,-.04144,-.2651,.02238,-.1601],[7,46.65,16,4.522,16,4.19,.0396,-.1229,-.4341,.136],[5,3,7,2.977,7,8.066,.1562,-.008152,-.1785,.02884],[6,.1594,7,2.977,0,.9689,.12,-.01007,-.1874,.07574],[17,.608,15,1.671,15,1.949,.03101,-.1295,-.06,.04423],[1,.925,3,2.853,15,1.909,.00226,-.1555,-.1788,.1494],[8,27.12,9,19.25,1,.925,-.01304,.09733,-.2197,.0209],[12,-15.84,20,51.76,2,.8889,-.1835,.1258,-.04814,.0399],[14,18.86,15,1.421,7,22.6,-.1717,.01698,-.201,-.006027],[16,2.079,8,-5.644,7,46.65,-.2728,-.03436,.02154,-.115],[14,1.533,11,.5456,20,51.76,.2153,.008928,-.03877,.0922],[2,.7778,9,10.64,15,1.421,-.02669,-.142,-.172,.02102],[12,-8.66,20,51.76,5,2,-.1242,.1192,.05112,-.03591],[1,.9794,14,4.484,15,1.575,.02122,-.05142,-.04171,.1749],[8,27.12,4,.675,1,.925,.01268,-.1797,-.2141,.01925],[16,2.079,0,.837,0,.6635,-.009965,-.2527,-.1172,.01891],[16,4.787,7,46.65,7,28.31,.02123,-.1408,-.2618,.0927],[5,4,7,3.22,7,8.066,.1052,-.01224,-.1763,.007105],[4,.325,7,2.977,9,7.459,.1287,-.008013,.1432,-.1501],[17,.8337,15,1.865,15,2.247,.1339,-.07968,-.07197,.1277],[1,.9794,18,37.08,13,.1891,.008436,-.07691,.1861,.02007],[16,.6931,13,-.07651,14,18.86,-.222,-.0001066,.01193,-.1315],[17,.555,10,3.56,7,3.22,-.1675,-.04277,.09592,-.00739],[4,.625,4,.025,9,5.974,-.02102,.04386,.02294,-.1767],[8,27.12,9,21.92,1,.925,-.006903,.1053,-.2016,.02098],[0,.6635,14,2.239,3,1.896,-.009992,-.1495,.08207,-.01095],[17,.9088,15,2.019,15,2.113,.0646,-.06273,-.09221,.1672],[1,.9694,13,-.00703,13,.1891,.006779,-.07668,.1842,-.05135],[4,.675,10,-1.447,13,-1.72,-.1178,.01216,-.00007039,-.1706],[16,.6931,18,31.51,14,7.849,-.2196,.007751,.01977,-.05048],[19,1.303,9,5.974,17,.9253,-.04453,.02153,-.1859,.07149],[14,29.11,16,4.787,13,.6915,.01098,-.09779,-.1745,-.000727],[0,.6844,14,2.239,15,1.421,-.0143,-.1249,-.1396,.01619],[12,-4.995,20,51.76,7,46.65,-.07692,.07951,.02827,-.1059],[1,.925,2,.9722,15,2.081,.009087,-.09227,-.0501,.1806],[17,.9088,15,2.019,15,2.178,.05353,-.05475,-.06082,.1537],[5,3,7,3.488,11,.8228,.0995,-.009022,-.1316,.05378],[4,.25,9,5.974,2,.9028,-.05055,.03099,-.1589,.06238],[1,.9794,18,19.47,13,.1891,.01745,-.03982,.1733,.02],[4,.675,7,3.488,13,-1.72,.06715,-.009043,-.00005005,-.1646],[0,.7561,15,1.421,16,2.485,.1827,-.07056,-.1204,.02906],[15,3.405,2,.7222,0,.9421,-.1042,.01138,-.2002,.115],[8,27.12,4,.25,1,.925,.01168,-.07265,-.1852,.01946]];
-const LEAN=.45,SPOT=.2,LOOK=260; // how much the written rules count next to the model, and from where an uncounted shape is pointed out
+const LEAN=.45,SPOT=.2,LOOK=320,CROWD=4,PALE=22; // how much the written rules count next to the model, and from where an uncounted shape is pointed out
 const judge=q=>{let s=0;for(const t of TREES)s+=q[t[0]]<t[1]?(q[t[2]]<t[3]?t[6]:t[7]):(q[t[4]]<t[5]?t[8]:t[9]);return 1/(1+Math.exp(-s))};
 /* Count the pills on a tray found in a wider photo, by outline */
 function onTray(img,dbg={},t0=null){
@@ -485,7 +485,9 @@ function onTray(img,dbg={},t0=null){
   dbg.kinds=kinds;dbg.more=more;dbg.bad=bad;if(!kinds.length)return listed([],w,h);
   const search=k=>{// a loose first look, ranked by a quick measurement, so that only the likely ones are worked out exactly
     const raw=F.scan(k,.62).slice(0,9000);for(const f of raw){const q=F.score(f,24);f.pre=q.v+.12*q.pw+.2*q.low}raw.sort((a,b)=>b.pre-a.pre);
-    const c1=[];for(const f of raw){if(c1.length>=LOOK)break;if(!c1.some(g=>Math.abs(g.x-f.x)<k.b*.45&&Math.hypot(g.x-f.x,g.y-f.y)<k.b*.45&&Math.abs(Math.sin(g.t-f.t))<.3))c1.push(f)}
+    const c1=[];for(const f of good)if(size(f,k)<.4)c1.push({...k,x:f.x,y:f.y,t:f.t});
+    // busy places such as print get only a few looks each, so that a faint pill elsewhere is not passed over
+    for(const f of raw){if(c1.length>=LOOK)break;let near=0,same=false;for(const g of c1){const d=Math.hypot(g.x-f.x,g.y-f.y);if(d<k.b*.45&&Math.abs(Math.sin(g.t-f.t))<.3){same=true;break}if(d<k.b)near++}if(!same&&near<CROWD)c1.push(f)}
     let c2=c1.map(f=>{const r=F.refine(f,{size:.12,shape:false});if(r.v>.8||r.v<.35)return r;const q=F.refine(f,{size:.12,shape:false,pull:.03});return q.v>r.v+.04?q:r}).filter(f=>f.v>.48).map(f=>more(f));measure(c2,bad);dbg.cand=c2;dbg.c1=c1;
     c2=c2.filter(f=>f.D>-f.b*.9||f.v>.94);const all2=c2; // over the rim, real pills have a nearly perfect outline
    c2=c2.filter(f=>!bad(f));dbg.c2=c2;
@@ -516,6 +518,14 @@ function onTray(img,dbg={},t0=null){
   // or throws a shadow with a clear edge: darker than the pills, and touching one
   {const ml=median(items.map(o=>o.l)),mc=median(items.map(o=>o.c));for(let i=items.length;i--;){const f=items[i];f.dark=f.l<ml-14&&f.c<mc;if(!(f.p>.9)&&f.v<.93&&f.l<ml-11&&f.c<mc*1.1&&items.some(o=>o!==f&&o.l>f.l+12&&Math.hypot(o.x-f.x,o.y-f.y)<f.b*(f.odd?3.2:2)))items.splice(i,1)}}
   for(const f of items)f.sure=f.p!==undefined?!k.guess&&(f.ok?f.p>.7:f.p>.95):f.v>.84&&f.low>.6&&!f.odd&&!f.dark&&!k.guess;
+  // pale pills on a pale tray: the edge of one can be too faint for the first look. Look again, smoother and more sensitive, where nothing is counted and nothing is printed
+  const pale=items.filter(f=>!f.odd&&f.c!==undefined);if(pale.length>2&&!k.guess&&median(pale.map(f=>f.c+.7*Math.abs(f.l)))<PALE){
+    const G=finder(lab.map(c=>blur(c,w,h,2)),w,h,D,0,{T:F.T*.35}),own=new Uint8Array(n),L=[],seen=[];for(const f of items)each(f,w,h,i=>{own[i]=1},.95);
+    const raw=G.scan(k,.6).filter(f=>!items.some(p=>Math.hypot(p.x-f.x,p.y-f.y)<k.b*.9)&&busy[f.y*w+f.x]<.07).slice(0,4000);for(const f of raw){const q=G.score(f,24);f.pre=q.v+.2*q.low}raw.sort((a,b)=>b.pre-a.pre);
+    for(const f of raw){if(L.length>=60)break;if(!L.some(g=>Math.hypot(g.x-f.x,g.y-f.y)<k.b*.8&&Math.abs(Math.sin(g.t-f.t))<.35))L.push(f)}
+    for(const f of L.map(f=>more(G.refine(f,{size:.1,shape:false}))).sort((a,b)=>b.v+.3*b.low-a.v-.3*a.low)){
+      if(f.v<.7||f.low<.5||f.ink>.35||f.line||f.busy>.06||f.D<f.b*1.1||f.l<-15||seen.some(g=>Math.hypot(g.x-f.x,g.y-f.y)<k.b))continue;let all=0,o=0;each(f,w,h,i=>{all++;o+=own[i]},.9);if(o>all*.1)continue;
+      seen.push(f);if(f.v>.75)items.push({...f,sure:false,faint:true});else (items.maybe??=[]).push(f)}}
   // pill-coloured patches that nothing covers: one more try, and otherwise a mark for the user to check
   const typ=median(items.map(f=>f.c)),area=Math.PI*k.a*k.b;if(typ>9){const m=new Uint8Array(n);for(let i=0;i<n;i++)m[i]=D[i]>-k.b&&q.dc[i]>Math.max(12,typ*.6)?1:0;for(const f of items)each(f,w,h,i=>{m[i]=0},1.22);
     const s=blur(m,w,h,2);for(let i=0;i<n;i++)m[i]=s[i]>.6?1:0;const c=components(m,w,h,1),px={};for(const r of c.list)if(r.area>area*.3)px[r.id]=[];for(let i=0;i<n;i++)px[c.lab[i]]?.push(i);
@@ -655,22 +665,54 @@ function both(img,old,grey){
   const share=so.size/Math.max(O.length,N.length);
   if(share===1){for(const p of O)p.sure=true;return{...old,low:false,off:''}}
   // the older counter has no doubts, and it confirms all the learned marks (a tablet on its edge is too narrow for the network), or the two nearly agree
-  if((share>=.85||sn.size===N.length||grey&&old.tray)&&doubt(old)<.05&&!old.low){O.forEach((p,i)=>{if(!so.has(i))p.sure=false});return{...old,off:share>=.85?'near':'far',maybe:N.filter((p,j)=>!sn.has(j))}}
+  if((share>=.85||sn.size===N.length||grey&&old.tray)&&doubt(old)<(grey&&old.tray?.34:.05)&&!old.low){O.forEach((p,i)=>{if(!so.has(i))p.sure=false});return{...old,off:share>=.85?'near':'far',maybe:N.filter((p,j)=>!sn.has(j))}}
   const row=q.r*2.2,keep=new Map(N.map((p,j)=>[p,sn.has(j)]));N.sort((a,b)=>Math.round(a.y/row)-Math.round(b.y/row)||a.x-b.x);
   // the learned count. Every spot goes to the closest mark that the pill area reaches
   const labels=new Int32Array(n),R=q.r*3.2,own=new Float32Array(n).fill(1e9);N.forEach((p,k)=>{for(let y=Math.max(0,p.y-R|0);y<Math.min(h,p.y+R);y++)for(let x=Math.max(0,p.x-R|0);x<Math.min(w,p.x+R);x++){const d=Math.hypot(x-p.x,y-p.y),i=y*w+x;if(d<R&&d<own[i]&&(d<q.r*.6||Net.area(q.o,x*q.f,y*q.f)>0)){own[i]=d;labels[i]=k+1}}});
   const seg=gather(labels,w,h),items=N.map((p,k)=>{const s=seg.get(k+1),a=s?s.area:q.r*q.r*3;return{id:k+1,x:p.x,y:p.y,area:a,l1:s?s.l1:0,l2:s?s.l2:0,sure:p.p>=.7&&keep.get(p)||p.p>=.8}});
   return{items,labels,w,h,ref:median(items.map(p=>p.area)),ignored:0,low:false,key:null,crisp:old.crisp,off:share>=.85?'near':'far',maybe:q.all.filter(p=>p.p>=.25&&p.p<.45).concat(share>=.85?O.filter((p,i)=>!so.has(i)):[])};
 }
-function analyse(img,o={}){
-  const{width:w,height:h}=img,lab=toLab(img.data,w*h),t=o.same===false?null:findTray(lab,w,h),seen=t&&t.part<.88&&sides(t.hull,w,h).length;
-  if(o.key||o.same===false)return kinds(detect(img,seen?{...o,skip:Float32Array.from(t.D,d=>d<-.02*Math.max(w,h)?1:0)}:o));
-  const own=seen&&metal(lab,t,w,h),end=r=>kinds(own===2?checked(img,r):both(img,r,own));
+/* One reading of the photo. own says whether it lies on the metal tray (2), something grey (1) or anything else (0) */
+function reading(img,o={}){
+  const{width:w,height:h}=img,lab=toLab(img.data,w*h),t=o.same===false?null:findTray(lab,w,h),seen=t&&t.part<.97&&sides(t.hull,w,h).length;
+  if(o.key||o.same===false)return{done:kinds(detect(img,seen?{...o,skip:Float32Array.from(t.D,d=>d<-.02*Math.max(w,h)?1:0)}:o))};
+  const own=seen&&metal(lab,t,w,h),end=r=>({r,own:own||0});
   if(seen){ // a tray with other things round it. Heaps of round tablets are read best by their circles, all else by outline
     const q=detectRound(img,o);
     if(!q||q.items.length<8||doubt(q)>.2){const r=onTray(img,{},t);if(r)return end(r)}}
   return end(halves(img,secondLook(img,settle(img,choose(img,o),o))));
 }
+/* The photo turned by quarter turns, and a reading of it turned back */
+function turned(img,m){
+  const w=img.width,h=img.height,W=m&1?h:w,H=m&1?w:h,s=new Uint32Array(img.data.buffer,img.data.byteOffset,w*h),o=new Uint32Array(W*H);
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++)o[m===1?x*W+h-1-y:m===2?(h-1-y)*W+w-1-x:(w-1-x)*W+y]=s[y*w+x];return new ImageData(new Uint8ClampedArray(o.buffer),W,H);
+}
+function back(q,m,w,h){
+  if(q.done||!m)return q;const r=q.r,p=o=>({...o,x:m===1?o.y:m===2?w-1-o.x:w-1-o.y,y:m===1?h-1-o.x:m===2?h-1-o.y:o.x}),W=m&1?h:w,l=new Int32Array(w*h);
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++)l[y*w+x]=r.labels[m===1?x*W+h-1-y:m===2?(h-1-y)*W+w-1-x:(w-1-x)*W+y];
+  return{own:q.own,r:{...r,w,h,labels:l,shapes:undefined,items:r.items.map(p),maybe:(r.maybe||[]).map(p)}};
+}
+/* The same photo read three ways up. One reading can slip on a pill, but seldom the same pill twice: a mark stays when most readings have it, and is sure only when all do */
+function agree(Q){
+  const R=Q.map(q=>q.r),n=R.length,C=[],near=.7*Math.sqrt(median(R.map(r=>r.ref||400))/Math.PI);
+  R.forEach((r,k)=>{const P=[],a=new Set(),b=new Set();r.items.forEach((p,i)=>C.forEach((c,j)=>{const d=Math.hypot(c.x-p.x,c.y-p.y);if(d<near)P.push([d,i,j])}));P.sort((x,y)=>x[0]-y[0]);
+    for(const[,i,j]of P)if(!a.has(i)&&!b.has(j)){a.add(i);b.add(j);C[j].of[k]=r.items[i]}r.items.forEach((p,i)=>{if(!a.has(i)){const c={x:p.x,y:p.y,of:[]};c.of[k]=p;C.push(c)}})});
+  // a possible pill in another reading backs up a mark by half a vote
+  const votes=c=>c.votes??=c.of.filter(Boolean).length,hint=c=>R.filter((r,k)=>!c.of[k]&&(r.maybe||[]).some(p=>Math.hypot(p.x-c.x,p.y-c.y)<near)).length/2,keep=c=>votes(c)>n/2||votes(c)+hint(c)>=n/2;
+  const stay=C.filter(keep),out=C.filter(c=>!stay.includes(c)),score=k=>stay.filter(c=>c.of[k]).length-out.filter(c=>c.of[k]).length;
+  let k=0;for(let i=1;i<n;i++)if(score(i)>score(k))k=i;
+  const r=R[k],{w,h}=r,labels=r.labels.slice(),gone=new Set(out.filter(c=>c.of[k]).map(c=>c.of[k].id));if(gone.size)for(let i=0;i<labels.length;i++)if(gone.has(labels[i]))labels[i]=0;
+  let id=Math.max(0,...r.items.map(p=>p.id));const row=Math.max(8,near*1.4),items=stay.map(c=>{const all=c.of.filter(Boolean),sure=all.length===n&&all.filter(p=>p.sure).length>n/2;if(c.of[k])return{...c.of[k],sure};
+    const p={...all[0],id:++id,sure:false},q=Math.sqrt(p.area/Math.PI)*.8;for(let y=Math.max(0,p.y-q|0);y<Math.min(h,p.y+q);y++)for(let x=Math.max(0,p.x-q|0);x<Math.min(w,p.x+q);x++)if(Math.hypot(x-p.x,y-p.y)<q&&!labels[y*w+x])labels[y*w+x]=p.id;return p}).sort((a,b)=>Math.round(a.y/row)-Math.round(b.y/row)||a.x-b.x);
+  const maybe=out.map(c=>c.of.find(Boolean));for(const p of R[0].maybe||[])if(!maybe.concat(items).some(a=>Math.hypot(a.x-p.x,a.y-p.y)<near))maybe.push(p);
+  return{...r,labels,items,maybe,low:R.filter(r=>r.low).length>n/2,ref:median(items.map(p=>p.area))||r.ref};
+}
+/* All the readings together, checked against the learned counter */
+function finish(img,Q){
+  if(Q[0].done)return Q[0].done;const grey=Q.filter(q=>q.own),own=grey.length>1?Math.round(median(grey.map(q=>q.own))):Q[0].own,use=own===2?Q.filter(q=>q.own===2):own?grey:[Q[0]],r=use.length>1?agree(use):Q[0].r;
+  return kinds(own===2?checked(img,r):both(img,r,own));
+}
+function analyse(img,o={}){const Q=[reading(img,o)];if(!Q[0].done&&Q[0].own&&o.once!==true)for(const m of[1,2])Q.push(back(reading(turned(img,m),o),m,img.width,img.height));return finish(img,Q)}
 /* Pills close to the tray colour, or a doubtful count: compare with a count by outline */
 function settle(img,r,o){
   if(!r.low&&!r.key&&doubt(r)<.3)return r;const{width:w,height:h}=img,L=blur(toLab(img.data,w*h)[0],w,h,1),e=detect(img,{...o,outline:true,brief:true});
@@ -801,17 +843,31 @@ const save=()=>{try{sessionStorage.setItem('pill-counter',JSON.stringify(keep))}
 const opts=()=>({key});
 const snap=()=>{hist.push({items,res,map,o:last});if(hist.length>40)hist.shift()};
 let last=opts(),job=0;
+/* The readings run side by side in the background. Where a browser does not allow that, they run one after the other */
+const CODE=(document.currentScript?.textContent||'').split('/* ---------- Drawn '+'trays')[0]+`
+onmessage=e=>{const{img,m,o,Q}=e.data;let r;if(Q)r=finish(img,Q);else{r=back(reading(m?turned(img,m):img,o),m,img.width,img.height);const t=r.r||r.done;t.shapes=t.shapes?.map(({px,...s})=>s);delete t.singles}postMessage(r)}}`;
+let crew=[],alone=CODE.length<5000;
+const dismiss=()=>{for(const w of crew)w.terminate();crew=[]};
+const ask=(k,msg)=>new Promise((ok,no)=>{const w=crew[k]??=new Worker(URL.createObjectURL(new Blob([CODE],{type:'text/javascript'})));w.onmessage=e=>ok(e.data);w.onerror=e=>{e.preventDefault?.();no(Error(e.message||'no background work'))};setTimeout(no,60000,Error('too slow'));w.postMessage(msg)});
+async function look(img,o,mine){
+  if(!alone)try{
+    const jobs=[0,1,2].map(m=>!m||!o.key?ask(m,{img,m,o}):null);jobs.forEach(j=>j?.catch(()=>{}));
+    const a=await jobs[0];let Q=[a];if(!a.done&&a.own)Q=await Promise.all(jobs);else if(!o.key)crew.splice(1).forEach(w=>w.terminate());
+    return a.done||await ask(0,{img,Q})}
+  catch(e){if(!mine())return null;console.warn(e);dismiss();alone=true}
+  return analyse(img,o);
+}
 
 function count(){
-  const my=++job;$('busy').hidden=false;
-  setTimeout(()=>{if(my!==job)return;
+  const my=++job;$('busy').hidden=false;dismiss();
+  setTimeout(async()=>{if(my!==job)return;
     try{const a={x:0,y:0,w:src.width,h:src.height},f=Math.min(1,1000/Math.max(a.w,a.h));
       work.width=Math.max(8,a.w*f|0);work.height=Math.max(8,a.h*f|0);const g=work.getContext('2d',{willReadFrequently:true});g.imageSmoothingQuality='high';
       g.drawImage(src,a.x,a.y,a.w,a.h,0,0,work.width,work.height);
       last=opts();const shot=g.getImageData(0,0,work.width,work.height);if(!shot.data.some((v,i)=>i%4===3&&v))throw Error('empty photo'); // phones short of memory return a blank picture
-      res=analyse(shot,last);map={f:work.width/a.w,ox:a.x,oy:a.y};
+      const found=await look(shot,last,()=>my===job);if(my!==job)return;res=found;map={f:work.width/a.w,ox:a.x,oy:a.y};
       const r=Math.sqrt((res.ref||400)/Math.PI)/map.f;items=res.items.map(p=>({id:p.id,x:p.x/map.f+a.x,y:p.y/map.f+a.y,r,sure:p.sure,kind:p.kind}));
-    }catch(e){res=null;items=[];console.error(e)}
+    }catch(e){if(my!==job)return;res=null;items=[];console.error(e)}
     $('busy').hidden=true;outline();show()},30);
 }
 /* Privacy: only this blurred copy is ever drawn. It is averaged into coarse blocks, so small print cannot be recovered from the screen.
@@ -915,7 +971,7 @@ view.addEventListener('wheel',e=>{e.preventDefault();zoom(Math.exp(-e.deltaY*.00
 $('zf').onclick=fit;
 $('peek').onclick=()=>setPeek(!bare);
 $('tPick').onclick=()=>{if(src)setPick(!pick)};
-$('undo').onclick=()=>{const p=hist.pop();if(!p)return;job++;$('busy').hidden=true;({items,res,map}=p);last=p.o;key=last.key;outline();show()};
+$('undo').onclick=()=>{const p=hist.pop();if(!p)return;job++;dismiss();$('busy').hidden=true;({items,res,map}=p);last=p.o;key=last.key;outline();show()};
 for(const i of['cam','file'])$(i).addEventListener('change',e=>{open(e.target.files[0]);e.target.value=''});
 if(!matchMedia('(pointer:coarse)').matches)$('camBtn').hidden=true;
 addEventListener('paste',e=>{const f=[...(e.clipboardData?.files||[])].find(f=>f.type.startsWith('image/'));if(f)open(f)});
