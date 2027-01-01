@@ -7,7 +7,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#fff,#10142b);--ink:light-dark(#11162e,#f3f5ff);--soft:light-dark(#525a78,#b3bbdc);--line:light-dark(#cfd5ea,#343c66);--field:light-dark(#eef1fb,#1c2347);--tray:#2145c7;--trayd:#17329a;--red:light-dark(#d3261c,#ff6f63)}
+:root{color-scheme:light dark;--bg:light-dark(#fff,#10142b);--ink:light-dark(#11162e,#f3f5ff);--soft:light-dark(#525a78,#b3bbdc);--line:light-dark(#cfd5ea,#343c66);--field:light-dark(#eef1fb,#1c2347);--tray:#2145c7;--trayd:#17329a;--red:light-dark(#d3261c,#ff6f63);--green:light-dark(#14713a,#6fdc98)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%}
@@ -33,7 +33,7 @@ button:disabled{opacity:.45;cursor:default}
 [hidden]{display:none!important}
 aside{padding:20px 20px 28px;overflow-y:auto;height:100%;display:grid;gap:18px;align-content:start}
 .read{display:flex;align-items:flex-end;gap:12px}
-#count{font-size:112px;line-height:.8;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.03em}
+#count{flex:none;font-size:112px;line-height:.8;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.03em}
 .read p{margin:0;color:var(--soft)}
 #diff{font-size:34px;line-height:1.1;font-weight:700}#diff:empty{display:none}#diff.bad,#note.bad{color:var(--red)}
 #bar{height:14px;border-radius:9px;background:var(--field);overflow:hidden}#bar i{display:block;height:100%;background:var(--tray)}
@@ -41,6 +41,7 @@ aside{padding:20px 20px 28px;overflow-y:auto;height:100%;display:grid;gap:18px;a
 .hint{margin:0}
 #note{margin:0;font-size:15px}
 #note:empty{display:none}
+#twice{margin:0;font-size:15px}#twice.bad{color:var(--red);font-weight:600}#twice.good{color:var(--green);font-weight:600}
 label.row{font-size:18px;display:grid;grid-template-columns:1fr auto;gap:2px 10px;align-items:center;font-weight:500}
 .hint{color:var(--soft);font-size:14px;font-weight:400}
 input[type=number]{width:120px;font:700 24px Barlow,sans-serif;height:52px;border-radius:10px;border:1.5px solid var(--line);background:var(--field);color:inherit;padding:0 12px}
@@ -74,6 +75,7 @@ ol button{border:0;color:var(--soft);padding:0 8px;font-weight:500}
 </main>
 <aside>
   <div class="read"><output id="count" aria-live="polite">0</output><p id="kind">No photo yet</p></div>
+  <p id="twice" role="status" hidden></p>
   <p id="note" role="status"></p>
   <section class="goal">
     <label class="row" for="want">Target amount<input id="want" type="number" min="0" inputmode="numeric" placeholder="None"></label>
@@ -838,6 +840,8 @@ window.PillCounter={analyse,scene,detect,detectRound};
 /* ---------- App ---------- */
 const $=i=>document.getElementById(i),view=$('view'),ctx=view.getContext('2d'),work=document.createElement('canvas'),over=document.createElement('canvas'),safe=document.createElement('canvas');
 let src=null,added=false,res=null,items=[],map={f:1,ox:0,oy:0},hist=[],V={s:1,x:0,y:0},pick=false,ptr=new Map(),moved=false,start=null;
+/* The photo before this one, when its tray was not saved. A second photo of the same pills should give the same count */
+let prior=null,fair=false;
 let key=null;let keep={tally:[],want:''};try{keep={...keep,...JSON.parse(sessionStorage.getItem('pill-counter')||'{}')}}catch{}
 const save=()=>{try{sessionStorage.setItem('pill-counter',JSON.stringify(keep))}catch{}};
 const opts=()=>({key});
@@ -917,7 +921,18 @@ function show(){
     if(n&&res.key)m.push('Counted by colour, one mark for each coloured end.')}
   if(src&&res&&n&&!poor)m.push('Tap Show photo to look for any pill without a mark.');
   $('note').textContent=m.join(' ');$('note').className=poor?'bad':'';$('undo').disabled=!hist.length;$('add').disabled=!n||added;
-  $('add').textContent=added?'Saved. Take the next photo':'Save and count another tray';goal();draw();
+  $('add').textContent=added?'Saved. Take the next photo':'Save and count another tray';fair=!poor;twice();goal();draw();
+}
+/* Where the marks are, as shares of the photo, to notice when the pills were not moved between two photos */
+const spread=()=>items.map(p=>[p.x/src.width,p.y/src.height]);
+const clear=()=>!!res.tray&&!res.low&&!unseen().length&&items.every(p=>p.sure);
+function twice(){
+  const e=$('twice'),n=items.length;e.hidden=!src||!res||!n||!fair||added;if(e.hidden)return;e.className='';
+  if(!prior)return e.textContent='To double-check, shake the tray and take another photo before saving.';
+  const now=spread(),still=now.filter(a=>prior.at.some(b=>Math.hypot(a[0]-b[0],a[1]-b[1])<.008)).length>=.7*n;
+  if(prior.n===n&&still)return e.textContent='The pills have not moved since the last photo, so this is not a second check. Shake the tray and take another.';
+  const ok=prior.n===n&&prior.clear&&clear();e.className=ok?'good':prior.n===n?'':'bad';
+  e.textContent=ok?'Double-checked: both photos counted '+n+'.':prior.n===n?'Both photos counted '+n+', but at least one had spots to check, so count by hand as well.':'The last photo counted '+prior.n+' and this one '+n+'. If these are the same pills, one count is wrong. Shake the tray and take another, or count by hand.';
 }
 /* Possible pills that have no mark yet */
 const unseen=()=>{const r=Math.sqrt((res?.ref||400)/Math.PI)/map.f;return(res?.maybe||[]).map(p=>({x:p.x/map.f+map.ox,y:p.y/map.f+map.oy,r})).filter(s=>!items.some(p=>Math.hypot(p.x-s.x,p.y-s.y)<r*1.1))};
@@ -942,7 +957,7 @@ function fit(){if(!src)return;const a={x:0,y:0,w:src.width,h:src.height},W=view.
 function zoom(k,x=view.clientWidth/2,y=view.clientHeight/2){if(!src)return;const lo=Math.min(view.clientWidth/src.width,view.clientHeight/src.height)*.8,s=Math.max(lo,Math.min(8,V.s*k));k=s/V.s;V={s,x:x-(x-V.x)*k,y:y-(y-V.y)*k};$('zoom').hidden=false;draw()}
 let bare=false;function setPeek(on){bare=on;$('peek').setAttribute('aria-pressed',on);$('peek').textContent=on?'Blur photo':'Show photo';$('peek').disabled=!src;draw()}
 function setPick(on){pick=on;$('tPick').setAttribute('aria-pressed',on);$('tip').textContent=on?'Now tap the colour to count, such as the orange end of a capsule.':'Tap to add or remove a mark. Pinch to zoom.'}
-function load(c){if(src&&src!==c)src.width=src.height=0;kept=null;src=c;added=false;key=null;hist=[];res=null;items=[];setPick(false);$('empty').hidden=true;outline();setPeek(false);fit();count()}
+function load(c){if(added)prior=null;else if(src&&res&&items.length)prior=fair?{n:items.length,at:spread(),clear:clear()}:null;if(src&&src!==c)src.width=src.height=0;kept=null;src=c;added=false;key=null;hist=[];res=null;items=[];setPick(false);$('empty').hidden=true;outline();setPeek(false);fit();count()}
 async function open(file){
   if(!file)return;const url=URL.createObjectURL(file);$('busy').hidden=false;
   try{const im=new Image();im.src=url;await im.decode();const f=Math.min(1,2400/Math.max(im.naturalWidth,im.naturalHeight)),c=document.createElement('canvas');c.width=im.naturalWidth*f|0;c.height=im.naturalHeight*f|0;const g=c.getContext('2d');g.imageSmoothingQuality='high';g.drawImage(im,0,0,c.width,c.height);load(c)}
@@ -981,7 +996,7 @@ function tally(){
   $('list').innerHTML=keep.tally.map((c,i)=>`<li><span>Tray ${i+1}: ${+c}</span><button data-i="${i}" aria-label="Remove tray ${i+1}">Remove</button></li>`).join('');
   $('sum').hidden=!keep.tally.length;$('total').textContent='Saved total '+keep.tally.reduce((a,b)=>a+b,0);save();show()}
 $('add').onclick=()=>{keep.tally.push(items.length);added=true;tally()};
-$('clear').onclick=()=>{keep.tally=[];added=false;tally()};
+$('clear').onclick=()=>{keep.tally=[];added=false;prior=null;tally()};
 $('list').onclick=e=>{const i=e.target.dataset.i;if(i===undefined)return;if(added&&+i===keep.tally.length-1)added=false;keep.tally.splice(+i,1);tally()};
 $('want').addEventListener('input',()=>{keep.want=$('want').value;save();goal()});
 const ro=new ResizeObserver(()=>fit());ro.observe(view);
