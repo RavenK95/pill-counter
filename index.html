@@ -312,9 +312,9 @@ function detectRound(img,{size=100}={}){
   return{items:P.map((p,k)=>({id:k+1,x:p.x,y:p.y,area:Math.PI*p.r**2,sure:!p.tip&&!p.weak&&p.u>=.75&&Math.min(p.x,p.y,w-p.x,h-p.y)>p.r*.6,u:p.u})),labels,w,h,ref:Math.PI*best.r**2,ignored:0,low:false,key:null,round:true,crisp:rate.length?median(rate):9};
 }
 /* The counting tray in a wider photo: the largest smooth surface, squared off to its outer corners. Returns null when the surface fills the photo */
-function findTray(lab,w,h){
+function findTray(lab,w,h,strict={}){
   const f=2,W=w/f|0,H=h/f|0,N=W*H,S=lab.map(c=>{const o=new Float32Array(N);for(let y=0;y<H;y++)for(let x=0;x<W;x++){const i=y*f*w+x*f;o[y*W+x]=(c[i]+c[i+1]+c[i+w]+c[i+w+1])/4}return blur(o,W,H,1)}),e=new Uint8Array(N),gx=new Float32Array(N),gy=new Float32Array(N),gz=new Float32Array(N);
-  for(let y=1;y<H-1;y++)for(let x=1;x<W-1;x++){const i=y*W+x;let s=0;for(const c of S){const a=c[i+1]-c[i-1],b=c[i+W]-c[i-W];s+=a*a+b*b;gx[i]+=a*a;gy[i]+=b*b;gz[i]+=2*a*b}e[i]=s<30?1:0}
+  for(let y=1;y<H-1;y++)for(let x=1;x<W-1;x++){const i=y*W+x;let s=0;for(const c of S){const a=c[i+1]-c[i-1],b=c[i+W]-c[i-W];s+=a*a+b*b;gx[i]+=a*a;gy[i]+=b*b;gz[i]+=2*a*b}e[i]=s<(strict.smooth||30)?1:0}
   const E=edt(e,W,H);for(let i=0;i<N;i++)e[i]=E[i]>3?1:0;
   const c=components(e,W,H,1);
   const b0=c.list.reduce((a,r)=>r.area>a.area?r:a,{area:0});if(b0.area<N*.03)return null;
@@ -324,8 +324,8 @@ function findTray(lab,w,h){
   for(let y=0;y<H;y++){let was=0;for(let x=0;x<=W;x++){const l=x<W?c.lab[y*W+x]:0;if(l!==was){if(of[was])of[was].P.push([x-1,y]);if(of[l])of[l].P.push([x,y])}was=l;if(of[l])for(let k=0;k<3;k++)of[l].m[k]+=S[k][y*W+x]}}
   for(const r of Object.values(of))r.m=r.m.map(v=>v/r.area);
   // the best single straight edge along a side: share of the whole side, and of one stretch of it
-  const line=(e,s0,s1)=>{const m=Math.floor(e.l/2),on=new Uint8Array(m*13);
-    for(let j=0;j<m;j++)for(let k=0;k<13;k++){const s=j*2,d=k-10,x=Math.round(e.a[0]+e.u[0]*s-e.u[1]*d),y=Math.round(e.a[1]+e.u[1]*s+e.u[0]*d);if(x<1||y<1||x>=W-1||y>=H-1)continue;const i=y*W+x,t=gx[i]+gy[i];if(t>40&&e.u[1]**2*gx[i]+e.u[0]**2*gy[i]-e.u[0]*e.u[1]*gz[i]>.85*t)on[j*13+k]=1}
+  const line=(e,s0,s1,min=40)=>{const m=Math.floor(e.l/2),on=new Uint8Array(m*13);
+    for(let j=0;j<m;j++)for(let k=0;k<13;k++){const s=j*2,d=k-10,x=Math.round(e.a[0]+e.u[0]*s-e.u[1]*d),y=Math.round(e.a[1]+e.u[1]*s+e.u[0]*d);if(x<1||y<1||x>=W-1||y>=H-1)continue;const i=y*W+x,t=gx[i]+gy[i];if(t>min&&e.u[1]**2*gx[i]+e.u[0]**2*gy[i]-e.u[0]*e.u[1]*gz[i]>.85*t)on[j*13+k]=1}
     let all=0,here=0;const j0=s0/2|0,j1=Math.min(m,Math.ceil(s1/2));for(let p=0;p<13;p++)for(let q=0;q<13;q++){let a=0,b=0;for(let j=0;j<m;j++)if(on[j*13+Math.round(p+(q-p)*j/m)]){a++;if(j>=j0&&j<j1)b++}all=Math.max(all,a/m);here=Math.max(here,b/(j1-j0))}return[all,here,j1-j0]};
   // pills and print can cut the surface into pieces. A piece belongs to the tray unless a straight rim lies between
   const mine=new Set([b0.id]),first=of[b0.id];let P=first.P.slice(),outer=round(P.slice());
@@ -334,7 +334,7 @@ function findTray(lab,w,h){
         let s0=1e9,s1=-1e9,gap=-1e9;for(const p of q){s0=Math.min(s0,p[0]);s1=Math.max(s1,p[0]);gap=Math.max(gap,p[1])}if(gap<-Math.max(W,H)*.1){ok=false;break}
         // the rim shows as an edge that keeps to this side, level with the piece or all along
         s0=Math.max(0,Math.min(e.l-24,s0));s1=Math.min(e.l,Math.max(s0+24,s1));const[all,here,wide]=line(e,s0,s1);
-        if(all>.5||here>.7&&wide>25){ok=false;break}}
+        if(all>.5||here>.7&&wide>25){ok=false;break}if(strict.faint){const[a,b]=line(e,s0,s1,strict.faint);if(a>.5||b>.7&&wide>25){ok=false;break}}}
       if(ok){mine.add(o.id);P=P.concat(o.P);outer=round(P.slice());go=true}}}
   // a row of pills can fence off a corner: two long sides that head for the same point meet there
   {const L=Math.max(W,H),far=sides(outer,W,H).filter(e=>e.l>L*.22),X=[];far.forEach((e,k)=>{const o=far[(k+1)%far.length];if(o===e)return;const d=e.u[0]*o.u[1]-e.u[1]*o.u[0];if(Math.abs(d)<.35)return;const x=o.a[0]-e.a[0],y=o.a[1]-e.a[1],p=(x*o.u[1]-y*o.u[0])/d,q=(x*e.u[1]-y*e.u[0])/d;
@@ -517,8 +517,8 @@ function onTray(img,dbg={},t0=null){
   // a pill against the rim is mirrored in it
   const mirrored=f=>!(f.p>.9)&&(f.v<.92||f.line>2)&&f.D<-f.b*.4&&items.some(o=>o!==f&&o.D>f.D+f.b*.5&&(f.c<.75*o.c||f.l<o.l-15)&&Math.hypot(o.x-f.x,o.y-f.y)<f.b*3.2);
   dbg.gone=[];for(let i=items.length;i--;)if(mirrored(items[i]))dbg.gone.push(items.splice(i,1)[0]);
-  // or throws a shadow with a clear edge: darker than the pills, and touching one
-  {const ml=median(items.map(o=>o.l)),mc=median(items.map(o=>o.c));for(let i=items.length;i--;){const f=items[i];f.dark=f.l<ml-14&&f.c<mc;if(!(f.p>.9)&&f.v<.93&&f.l<ml-11&&f.c<mc*1.1&&items.some(o=>o!==f&&o.l>f.l+12&&Math.hypot(o.x-f.x,o.y-f.y)<f.b*(f.odd?3.2:2)))items.splice(i,1)}}
+  // or throws a shadow with a clear edge: darker than the pills, and touching one. Beside grey or white pills a shadow can have a little more colour than they do
+  {const ml=median(items.map(o=>o.l)),mc=median(items.map(o=>o.c));for(let i=items.length;i--;){const f=items[i];f.dark=f.l<ml-14&&f.c<mc;if(!(f.p>.9)&&f.v<.93&&f.l<ml-11&&f.c<Math.max(mc*1.1,10)&&items.some(o=>o!==f&&o.l>f.l+12&&Math.hypot(o.x-f.x,o.y-f.y)<f.b*(f.odd?3.2:2)))items.splice(i,1)}}
   for(const f of items)f.sure=f.p!==undefined?!k.guess&&(f.ok?f.p>.7:f.p>.95):f.v>.84&&f.low>.6&&!f.odd&&!f.dark&&!k.guess;
   // pale pills on a pale tray: the edge of one can be too faint for the first look. Look again, smoother and more sensitive, where nothing is counted and nothing is printed
   const pale=items.filter(f=>!f.odd&&f.c!==undefined);if(pale.length>2&&!k.guess&&median(pale.map(f=>f.c+.7*Math.abs(f.l)))<PALE){
@@ -643,12 +643,18 @@ const Net=(()=>{
       const v=(un+.5)/(F.length+.5)+.5*Math.max(0,Math.log(6/m),Math.log(m/20));if(!best||v<best.v)best={v,f,o,r:m/f,all:K.map(p=>({x:p.x/f,y:p.y/f,p:p.p})),thin:P.filter(p=>p.r<.65*m&&p.p>=.45).map(p=>({x:p.x/f,y:p.y/f,p:p.p}))}}
     return best};
   return{read,area}})();
+/* When a tray is seen but not its three-sided shape, the worktop has usually been taken for part of it. Look again, stricter about what counts as smooth and fainter rims counted too */
+const STRICT=[{faint:12},{smooth:15,faint:12},{smooth:8,faint:12}];
+function trayOf(lab,w,h){
+  const seen=t=>t&&t.part<.97&&sides(t.hull,w,h).length,t=findTray(lab,w,h);if(!seen(t)||metal(lab,t,w,h)===2)return t;
+  for(const s of STRICT){const q=findTray(lab,w,h,s);if(seen(q)&&q.part>.33&&metal(lab,q,w,h,.15,.12)===2)return q}return t; // a second look is believed only when it is clearly the tray: a good part of the photo, running off its edge, its corner close to 60 degrees
+}
 /* The metal counting tray is grey (1), with two straight sides that meet at about 60 degrees (2) */
-function metal(lab,t,w,h){
+function metal(lab,t,w,h,tol=.24,cut=0){
   const A=[],B=[];for(let i=0;i<w*h;i+=7)if(t.D[i]>0){A.push(lab[1][i]);B.push(lab[2][i])}if(Math.abs(median(A))>8||Math.abs(median(B))>8)return 0;
   const g=Math.max(w,h)*.012,E=t.hull.map((a,k)=>{const b=t.hull[(k+1)%t.hull.length];return{l:Math.hypot(b[0]-a[0],b[1]-a[1]),t:Math.atan2(b[1]-a[1],b[0]-a[0]),rim:a[0]<g&&b[0]<g||a[1]<g&&b[1]<g||a[0]>w-g&&b[0]>w-g||a[1]>h-g&&b[1]>h-g}}),all=E.reduce((s,e)=>s+e.l,0);
   const off=(a,b)=>{const d=Math.abs(a-b)%(2*Math.PI);return Math.min(d,2*Math.PI-d)},S=E.filter(e=>!e.rim).map(e=>({t:e.t,l:E.reduce((s,f)=>s+(!f.rim&&off(f.t,e.t)<.14?f.l:0),0)/all})).filter(e=>e.l>.14);
-  return S.some(a=>S.some(b=>Math.abs(off(a.t,b.t)-2*Math.PI/3)<.24))?2:1;
+  return E.reduce((s,e)=>s+(e.rim?e.l:0),0)>=all*cut&&S.some(a=>S.some(b=>Math.abs(off(a.t,b.t)-2*Math.PI/3)<tol))?2:1;
 }
 /* On the metal tray the learned counter never changes the count. Pills it clearly sees that have no mark get a dashed ring, and three or more mean the count cannot be relied on */
 function checked(img,r){
@@ -676,7 +682,7 @@ function both(img,old,grey){
 }
 /* One reading of the photo. own says whether it lies on the metal tray (2), something grey (1) or anything else (0) */
 function reading(img,o={}){
-  const{width:w,height:h}=img,lab=toLab(img.data,w*h),t=o.same===false?null:findTray(lab,w,h),seen=t&&t.part<.97&&sides(t.hull,w,h).length;
+  const{width:w,height:h}=img,lab=toLab(img.data,w*h),t=o.same===false?null:trayOf(lab,w,h),seen=t&&t.part<.97&&sides(t.hull,w,h).length;
   if(o.key||o.same===false)return{done:kinds(detect(img,seen?{...o,skip:Float32Array.from(t.D,d=>d<-.02*Math.max(w,h)?1:0)}:o))};
   const own=seen&&metal(lab,t,w,h),end=r=>({r,own:own||0});
   if(seen){ // a tray with other things round it. Heaps of round tablets are read best by their circles, all else by outline
@@ -699,8 +705,8 @@ function agree(Q){
   const R=Q.map(q=>q.r),n=R.length,C=[],near=.7*Math.sqrt(median(R.map(r=>r.ref||400))/Math.PI);
   R.forEach((r,k)=>{const P=[],a=new Set(),b=new Set();r.items.forEach((p,i)=>C.forEach((c,j)=>{const d=Math.hypot(c.x-p.x,c.y-p.y);if(d<near)P.push([d,i,j])}));P.sort((x,y)=>x[0]-y[0]);
     for(const[,i,j]of P)if(!a.has(i)&&!b.has(j)){a.add(i);b.add(j);C[j].of[k]=r.items[i]}r.items.forEach((p,i)=>{if(!a.has(i)){const c={x:p.x,y:p.y,of:[]};c.of[k]=p;C.push(c)}})});
-  // a possible pill in another reading backs up a mark by half a vote
-  const votes=c=>c.votes??=c.of.filter(Boolean).length,hint=c=>R.filter((r,k)=>!c.of[k]&&(r.maybe||[]).some(p=>Math.hypot(p.x-c.x,p.y-c.y)<near)).length/2,keep=c=>votes(c)>n/2||votes(c)+hint(c)>=n/2;
+  // a possible pill in another reading backs up a mark by half a vote. Of three readings, one mark needs both others to back it
+  const votes=c=>c.votes??=c.of.filter(Boolean).length,hint=c=>R.filter((r,k)=>!c.of[k]&&(r.maybe||[]).some(p=>Math.hypot(p.x-c.x,p.y-c.y)<near)).length/2,keep=c=>votes(c)>n/2||(n>2?votes(c)+hint(c)>n/2:votes(c)+hint(c)>=n/2);
   const stay=C.filter(keep),out=C.filter(c=>!stay.includes(c)),score=k=>stay.filter(c=>c.of[k]).length-out.filter(c=>c.of[k]).length;
   let k=0;for(let i=1;i<n;i++)if(score(i)>score(k))k=i;
   const r=R[k],{w,h}=r,labels=r.labels.slice(),gone=new Set(out.filter(c=>c.of[k]).map(c=>c.of[k].id));if(gone.size)for(let i=0;i<labels.length;i++)if(gone.has(labels[i]))labels[i]=0;
@@ -711,7 +717,7 @@ function agree(Q){
 }
 /* All the readings together, checked against the learned counter */
 function finish(img,Q){
-  if(Q[0].done)return Q[0].done;const grey=Q.filter(q=>q.own),own=grey.length>1?Math.round(median(grey.map(q=>q.own))):Q[0].own,use=own===2?Q.filter(q=>q.own===2):own?grey:[Q[0]],r=use.length>1?agree(use):Q[0].r;
+  if(Q[0].done)return Q[0].done;const grey=Q.filter(q=>q.own),own=grey.length>1?Math.round(median(grey.map(q=>q.own))):Q[0].own,use=own===2?Q.filter(q=>q.own===2):own?grey:[Q[0]],r=use.length>1?agree(use):use[0].r;
   return kinds(own===2?checked(img,r):both(img,r,own));
 }
 function analyse(img,o={}){const Q=[reading(img,o)];if(!Q[0].done&&Q[0].own&&o.once!==true)for(const m of[1,2])Q.push(back(reading(turned(img,m),o),m,img.width,img.height));return finish(img,Q)}
